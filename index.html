@@ -31,6 +31,10 @@
       .dim { color: #9aa39b; }
       #seed { cursor: pointer; pointer-events: auto; }
       #seed:hover { border-color: rgba(232, 226, 212, 0.35); }
+      #diag {
+        position: fixed; left: 14px; bottom: 12px; font-size: 11px;
+        color: #9aa39b; font-variant-numeric: tabular-nums;
+      }
       #bottom { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; gap: 8px; }
       #hint { font-size: 12px; color: #b9c0b7; }
       #hint em { font-style: normal; color: #f2ecdd; }
@@ -64,6 +68,7 @@
       <div id="bottom"><div class="panel" id="hint"><em>WASD</em> move <span class="dim">&middot;</span> <em>Shift</em> sprint <span class="dim">&middot;</span> drag to move on touch</div></div>
     </div>
     <div id="boot">surviving landscape</div>
+    <div class="panel" id="diag" hidden>boot</div>
     <script type="module" src="/src/game/main.ts"></script>
   </body>
 </html>

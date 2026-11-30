@@ -25,12 +25,18 @@ const clockEl = document.getElementById("clock");
 const coordsEl = document.getElementById("coords");
 const seedEl = document.getElementById("seed");
 const newRunBtn = document.getElementById("newrun");
+const diagEl = document.getElementById("diag");
+let errorCount = 0;
+const showDiag = typeof location !== "undefined" && location.search.includes("diag");
+if (diagEl && showDiag) diagEl.hidden = false;
 
 function fail(message: string): void {
+  errorCount++;
   if (boot) {
     boot.classList.remove("done");
     boot.textContent = message;
   }
+  if (diagEl && showDiag) diagEl.textContent = `error ${errorCount}: ${message}`;
   console.error(message);
 }
 
@@ -88,6 +94,9 @@ function start(ctx: CanvasRenderingContext2D): void {
   let acc = 0;
   let last = performance.now();
   let savedAt = last;
+  let ticks = 0;
+  let frames = 0;
+  let fpsAt = last;
 
   function save(): void {
     try {
@@ -153,6 +162,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       step(state, world, inp);
       acc -= SIM_DT;
       steps++;
+      ticks++;
     }
     if (steps === 8) acc = 0;
 
@@ -162,6 +172,16 @@ function start(ctx: CanvasRenderingContext2D): void {
 
     renderer.render(state, world, cam, now / 1000);
     refreshHud();
+
+    frames++;
+    if (now - fpsAt > 1000) {
+      const fps = Math.round((frames * 1000) / (now - fpsAt));
+      frames = 0;
+      fpsAt = now;
+      if (diagEl && showDiag) {
+        diagEl.textContent = `running fps ${fps} tick ${ticks} err ${errorCount} ${VIEW_W * RENDER_SCALE}x${VIEW_H * RENDER_SCALE}`;
+      }
+    }
 
     if (now - savedAt > 5000) {
       savedAt = now;
