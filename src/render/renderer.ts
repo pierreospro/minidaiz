@@ -1,7 +1,8 @@
 import { buildArt, type Art, type Ctx, type Factory, type Sprite } from "./art";
 import { hash2 } from "../engine/rng";
-import { nightAmount, type GameState } from "../sim/sim";
-import { TILE, tileAt, type Prop, type World } from "../sim/world";
+import { nightAmount, REACH, type GameState } from "../sim/sim";
+import { BIOME_INFO, biomeName } from "../sim/biomes";
+import { G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
 
 export interface Viewport {
   w: number;
@@ -14,12 +15,28 @@ export interface Camera {
 }
 
 const PROP_H: Record<string, number> = {
-  tree: 38,
-  rock: 14,
-  bush: 14,
-  tent: 22,
-  crate: 14,
+  tree: 41,
+  pine: 47,
+  rock: 15,
+  bush: 15,
+  tent: 23,
   fire: 10,
+  deadTree: 41,
+  log: 13,
+  reed: 19,
+  flower: 11,
+  hayBale: 17,
+  fence: 19,
+  wall: 21,
+  well: 25,
+};
+
+const CONTAINER_H: Record<string, number> = {
+  crate: 16,
+  barrel: 21,
+  car: 27,
+  backpack: 19,
+  locker: 25,
 };
 
 export interface Renderer {
@@ -39,7 +56,8 @@ function lowerBound(props: Prop[], y: number): number {
   return lo;
 }
 
-function blit(ctx: Ctx, s: Sprite, x: number, y: number): void {
+function blit(ctx: Ctx, s: Sprite | undefined, x: number, y: number): void {
+  if (!s) return;
   ctx.drawImage(s.canvas, x, y, s.w, s.h);
 }
 
@@ -61,6 +79,30 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   const art = buildArt(f);
   const light = f(VW, VH);
   let vignette: CanvasGradient | null = null;
+  let minimap: { world: World; canvas: HTMLCanvasElement } | null = null;
+
+  function buildMinimap(world: World): HTMLCanvasElement {
+    const N = 88;
+    const { canvas, ctx } = f(N, N);
+    ctx.imageSmoothingEnabled = false;
+    for (let my = 0; my < N; my++) {
+      for (let mx = 0; mx < N; mx++) {
+        const tx = Math.min(WORLD_TILES - 1, Math.floor((mx / N) * WORLD_TILES));
+        const ty = Math.min(WORLD_TILES - 1, Math.floor((my / N) * WORLD_TILES));
+        const t = tileAt(world, tx, ty);
+        let color: string;
+        if (t === G.Water) color = "#2f5a6d";
+        else if (t === G.Deep) color = "#1f3d4a";
+        else if (t === G.Road) color = "#565651";
+        else if (t === G.Rock) color = "#63656d";
+        else if (t === G.Scree) color = "#74777d";
+        else color = (BIOME_INFO[biomeAt(world, tx, ty)] as { minimap: string }).minimap;
+        ctx.fillStyle = color;
+        ctx.fillRect(mx, my, 1, 1);
+      }
+    }
+    return canvas;
+  }
 
   function drawShadow(ctx: Ctx, x: number, y: number, rx: number): void {
     const w = rx * 2.5;
@@ -104,27 +146,90 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   }
 
   function drawProp(ctx: Ctx, p: Prop, ox: number, oy: number, elapsed: number): void {
+    const v = p.v;
     switch (p.kind) {
       case "tree": {
         const sway = Math.sin(elapsed * 0.9 + p.x * 0.05) > 0.6 ? 1 : 0;
-        blit(ctx, art.trees[p.v % art.trees.length] as Sprite, ox - 18 + sway, oy - 41);
+        blit(ctx, art.trees[v % art.trees.length], ox - 18 + sway, oy - 41);
+        break;
+      }
+      case "pine": {
+        const sway = Math.sin(elapsed * 0.8 + p.x * 0.04) > 0.65 ? 1 : 0;
+        blit(ctx, art.pines[v % art.pines.length], ox - 18 + sway, oy - 47);
         break;
       }
       case "rock":
-        blit(ctx, art.rocks[p.v % art.rocks.length] as Sprite, ox - 11, oy - 15);
+        blit(ctx, art.rocks[v % art.rocks.length], ox - 11, oy - 15);
         break;
       case "bush":
-        blit(ctx, art.bushes[p.v % art.bushes.length] as Sprite, ox - 12, oy - 15);
+        blit(ctx, art.bushes[v % art.bushes.length], ox - 12, oy - 15);
+        break;
+      case "deadTree":
+        blit(ctx, art.deadTrees[v % art.deadTrees.length], ox - 15, oy - 41);
+        break;
+      case "log":
+        blit(ctx, art.logs[v % art.logs.length], ox - 15, oy - 13);
+        break;
+      case "reed":
+        blit(ctx, art.reeds[v % art.reeds.length], ox - 9, oy - 19);
+        break;
+      case "flower":
+        blit(ctx, art.flowers[v % art.flowers.length], ox - 7, oy - 11);
+        break;
+      case "hayBale":
+        blit(ctx, art.hayBales[v % art.hayBales.length], ox - 13, oy - 17);
+        break;
+      case "fence":
+        blit(ctx, art.fences[v % art.fences.length], ox - 11, oy - 19);
+        break;
+      case "wall":
+        blit(ctx, art.walls[v % art.walls.length], ox - 14, oy - 21);
+        break;
+      case "well":
+        blit(ctx, art.wells[0], ox - 14, oy - 25);
         break;
       case "tent":
         blit(ctx, art.tent, ox - 16, oy - 23);
         break;
-      case "crate":
-        blit(ctx, art.crates[p.v % art.crates.length] as Sprite, ox - 9, oy - 16);
-        break;
       case "fire":
         drawFire(ctx, ox, oy, elapsed);
         break;
+    }
+  }
+
+  function containerSprite(c: Container): { sprite: Sprite | undefined; dx: number; dy: number } {
+    switch (c.kind) {
+      case "crate":
+        return { sprite: art.crates[c.v % art.crates.length], dx: 9, dy: 16 };
+      case "barrel":
+        return { sprite: art.barrels[c.v % art.barrels.length], dx: 9, dy: 21 };
+      case "car":
+        return { sprite: art.cars[c.v % art.cars.length], dx: 24, dy: 27 };
+      case "backpack":
+        return { sprite: art.backpacks[c.v % art.backpacks.length], dx: 10, dy: 19 };
+      case "locker":
+        return { sprite: art.lockers[0], dx: 10, dy: 25 };
+    }
+  }
+
+  function drawContainer(ctx: Ctx, c: Container, ox: number, oy: number, elapsed: number, near: boolean): void {
+    const { sprite, dx, dy } = containerSprite(c);
+    const shadowR = c.kind === "car" ? 18 : c.kind === "locker" ? 7 : 6;
+    drawShadow(ctx, ox, oy, shadowR);
+    if (near && !c.looted) {
+      const pulse = 0.5 + Math.sin(elapsed * 5) * 0.18;
+      ctx.strokeStyle = `rgba(255,220,128,${pulse.toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(ox, oy - 1, shadowR + 5, (shadowR + 5) * 0.55, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    blit(ctx, sprite, ox - dx, oy - dy);
+    if (c.looted) {
+      ctx.fillStyle = "rgba(20,22,20,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(ox, oy - 1, shadowR * 0.9, shadowR * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -137,8 +242,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
 
     const tx0 = Math.max(0, Math.floor(cx / TILE));
     const ty0 = Math.max(0, Math.floor(cy / TILE));
-    const tx1 = Math.min(319, Math.floor((cx + VW) / TILE));
-    const ty1 = Math.min(319, Math.floor((cy + VH) / TILE));
+    const tx1 = Math.min(WORLD_TILES - 1, Math.floor((cx + VW) / TILE));
+    const ty1 = Math.min(WORLD_TILES - 1, Math.floor((cy + VH) / TILE));
 
     ctx.fillStyle = "#22301c";
     ctx.fillRect(0, 0, VW, VH);
@@ -151,16 +256,24 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         const v = Math.floor(hash2(tx, ty, world.seed + 11) * set.length);
         const px = tx * TILE - cx;
         const py = ty * TILE - cy;
-        blit(ctx, set[Math.min(set.length - 1, v)] as Sprite, px, py);
+        blit(ctx, set[Math.min(set.length - 1, v)], px, py);
 
         const right = tileAt(world, tx + 1, ty);
         const left = tileAt(world, tx - 1, ty);
         const down = tileAt(world, tx, ty + 1);
         const up = tileAt(world, tx, ty - 1);
-        if (right !== t) blit(ctx, (art.edge[right] as Sprite[])[1] as Sprite, px, py);
-        if (left !== t) blit(ctx, (art.edge[left] as Sprite[])[0] as Sprite, px, py);
-        if (down !== t) blit(ctx, (art.edge[down] as Sprite[])[3] as Sprite, px, py);
-        if (up !== t) blit(ctx, (art.edge[up] as Sprite[])[2] as Sprite, px, py);
+        if (right !== t) blit(ctx, (art.edge[right] as Sprite[])[1], px, py);
+        if (left !== t) blit(ctx, (art.edge[left] as Sprite[])[0], px, py);
+        if (down !== t) blit(ctx, (art.edge[down] as Sprite[])[3], px, py);
+        if (up !== t) blit(ctx, (art.edge[up] as Sprite[])[2], px, py);
+
+        if (t !== G.Water && t !== G.Deep && t !== G.Road) {
+          const info = BIOME_INFO[biomeAt(world, tx, ty)];
+          if (info?.tint) {
+            ctx.fillStyle = info.tint;
+            ctx.fillRect(px, py, TILE, TILE);
+          }
+        }
       }
     }
 
@@ -171,22 +284,54 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     const playerY = Math.round(state.player.y) - cy;
     let playerDrawn = false;
 
+    interface Drawable {
+      y: number;
+      p?: Prop;
+      c?: Container;
+    }
+    const drawables: Drawable[] = [];
+    for (let i = start; i < end; i++) {
+      const p = props[i] as Prop;
+      const ox = Math.round(p.x) - cx;
+      if (ox < -60 || ox > VW + 60) continue;
+      drawables.push({ y: p.y, p });
+    }
+    for (const c of world.containers) {
+      const oy = Math.round(c.y) - cy;
+      if (oy < -60 || oy > VH + 60) continue;
+      const ox = Math.round(c.x) - cx;
+      if (ox < -60 || ox > VW + 60) continue;
+      drawables.push({ y: c.y, c });
+    }
+    drawables.sort((a, b) => a.y - b.y);
+
     const drawPlayer = (): void => {
       playerDrawn = true;
       drawShadow(ctx, playerX, playerY - 1, 6);
       const frameIdx = state.player.moving ? Math.floor(state.player.anim) % 4 : 0;
-      const frame = (art.player[state.player.dir] as Sprite[])[frameIdx] as Sprite | undefined;
-      if (frame) blit(ctx, frame, playerX - 8, playerY - 21);
+      const frame = (art.player[state.player.dir] as Sprite[])[frameIdx];
+      blit(ctx, frame, playerX - 8, playerY - 21);
     };
 
-    for (let i = start; i < end; i++) {
-      const p = props[i] as Prop;
-      if (!playerDrawn && p.y > state.player.y) drawPlayer();
-      const ox = Math.round(p.x) - cx;
-      if (ox < -40 || ox > VW + 40) continue;
-      const oy = Math.round(p.y) - cy;
-      if (p.kind !== "bush") drawShadow(ctx, ox, oy, p.kind === "tree" ? 10 : p.kind === "tent" ? 12 : 5);
-      drawProp(ctx, p, ox, oy, elapsed);
+    for (const d of drawables) {
+      if (!playerDrawn && d.y > state.player.y) drawPlayer();
+      if (d.p) {
+        const p = d.p;
+        const ox = Math.round(p.x) - cx;
+        const oy = Math.round(p.y) - cy;
+        if (p.kind !== "bush" && p.kind !== "flower" && p.kind !== "reed") {
+          drawShadow(ctx, ox, oy, p.kind === "tree" || p.kind === "pine" ? 10 : p.kind === "tent" ? 12 : 5);
+        }
+        drawProp(ctx, p, ox, oy, elapsed);
+      } else if (d.c) {
+        const c = d.c;
+        const ox = Math.round(c.x) - cx;
+        const oy = Math.round(c.y) - cy;
+        const dx = c.x - state.player.x;
+        const dy = c.y - state.player.y;
+        const near = dx * dx + dy * dy <= REACH * REACH;
+        drawContainer(ctx, c, ox, oy, elapsed, near);
+      }
     }
     if (!playerDrawn) drawPlayer();
 
@@ -214,6 +359,13 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         lc.fill();
       };
       glow(playerX, playerY - 8, 74 + Math.sin(elapsed * 2.3) * 2, 0.92);
+      for (const c of world.containers) {
+        if (c.kind !== "car") continue;
+        const ox = Math.round(c.x) - cx;
+        const oy = Math.round(c.y) - cy;
+        if (ox < -90 || ox > VW + 90) continue;
+        glow(ox, oy - 4, 70, 0.4);
+      }
       for (let i = start; i < end; i++) {
         const p = props[i] as Prop;
         if (p.kind !== "fire") continue;
@@ -234,9 +386,90 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, VW, VH);
+
+    if (!minimap || minimap.world !== world) {
+      minimap = { world, canvas: buildMinimap(world) };
+    }
+    drawMinimap(ctx, state, world, cam, minimap.canvas);
+  }
+
+  function drawMinimap(ctx: Ctx, state: GameState, world: World, cam: Camera, canvas: HTMLCanvasElement): void {
+    const size = Math.round(Math.min(104, VW * 0.22));
+    const x0 = VW - size - 10;
+    const y0 = 10;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(13,17,16,0.8)";
+    ctx.fillRect(x0 - 3, y0 - 3, size + 6, size + 6);
+    ctx.strokeStyle = "rgba(232,226,212,0.22)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 - 2.5, y0 - 2.5, size + 5, size + 5);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(canvas, x0, y0, size, size);
+
+    for (const poi of world.pois) {
+      const mx = x0 + (poi.x / WORLD_PX) * size;
+      const my = y0 + (poi.y / WORLD_PX) * size;
+      if (poi.discovered) {
+        ctx.fillStyle = "#f0c463";
+        ctx.beginPath();
+        ctx.arc(mx, my, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(20,24,20,0.85)";
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = "rgba(16,20,17,0.85)";
+        ctx.beginPath();
+        ctx.arc(mx, my, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(240,196,99,0.5)";
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+    }
+
+    const homeX = x0 + (world.spawn.x / WORLD_PX) * size;
+    const homeY = y0 + (world.spawn.y / WORLD_PX) * size;
+    ctx.strokeStyle = "rgba(180,205,220,0.85)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(homeX - 2.2, homeY + 2);
+    ctx.lineTo(homeX - 2.2, homeY - 0.5);
+    ctx.lineTo(homeX, homeY - 2.2);
+    ctx.lineTo(homeX + 2.2, homeY - 0.5);
+    ctx.lineTo(homeX + 2.2, homeY + 2);
+    ctx.closePath();
+    ctx.stroke();
+
+    const viewX = x0 + (cam.x / WORLD_PX) * size;
+    const viewY = y0 + (cam.y / WORLD_PX) * size;
+    const viewW = (VW / WORLD_PX) * size;
+    const viewH = (VH / WORLD_PX) * size;
+    ctx.strokeStyle = "rgba(255,255,255,0.16)";
+    ctx.lineWidth = 0.7;
+    ctx.strokeRect(viewX, viewY, Math.max(2, viewW), Math.max(2, viewH));
+
+    const px = x0 + (state.player.x / WORLD_PX) * size;
+    const py = y0 + (state.player.y / WORLD_PX) * size;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(px, py, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.65)";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(232,226,212,0.55)";
+    ctx.font = "8px Roboto, -apple-system, system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    const label = biomeName(biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE))).toUpperCase();
+    ctx.fillText(label, x0 + 1, y0 + size + 5);
+    ctx.restore();
   }
 
   return { art, view, render };
 }
 
-export { PROP_H };
+export { PROP_H, CONTAINER_H };

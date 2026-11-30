@@ -43,6 +43,20 @@ const P = {
   pants: "#33404c",
   pack: "#5a6a42",
   steel: "#8a9096",
+  pine: "#2f5738",
+  pineDark: "#203c27",
+  pineLight: "#4a7a4c",
+  bark: "#5a4330",
+  barkDark: "#3c2c1e",
+  rust: "#8a5330",
+  rustDark: "#5e3820",
+  hay: "#b79a52",
+  hayDark: "#8a7038",
+  stone: "#77797f",
+  stoneDark: "#4c4e54",
+  metal: "#6d7478",
+  metalDark: "#41474b",
+  scree: "#767a80",
 };
 
 function clampByte(n: number): number {
@@ -103,6 +117,21 @@ function blobPath(ctx: Ctx, cx: number, cy: number, r: number, seed: number, squ
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
+  ctx.closePath();
+}
+
+function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): void {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.arcTo(x + w, y, x + w, y + rr, rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
+  ctx.lineTo(x + rr, y + h);
+  ctx.arcTo(x, y + h, x, y + h - rr, rr);
+  ctx.lineTo(x, y + rr);
+  ctx.arcTo(x, y, x + rr, y, rr);
   ctx.closePath();
 }
 
@@ -259,6 +288,22 @@ function drawGround(ctx: Ctx, type: string, seed: number): void {
         ctx.fillStyle = rgba(rnd() < 0.5 ? "#5a5a55" : "#3c3c39", 0.4);
         ctx.beginPath();
         ctx.ellipse(rnd() * 16, rnd() * 16, 0.5 + rnd() * 0.8, 0.4 + rnd() * 0.5, 0, 0, TAU);
+        ctx.fill();
+      }
+      break;
+    }
+    case "scree": {
+      ctx.fillStyle = linear(ctx, 0, 0, 16, 16, [
+        [0, lighten(P.scree, 0.07)],
+        [1, darken(P.scree, 0.1)],
+      ]);
+      ctx.fillRect(0, 0, 16, 16);
+      for (let i = 0; i < 10; i++) {
+        const x = rnd() * 15;
+        const y = rnd() * 15;
+        ctx.fillStyle = rgba(rnd() < 0.5 ? "#9a9ca2" : "#56585e", 0.4);
+        ctx.beginPath();
+        ctx.ellipse(x, y, 0.5 + rnd() * 1.2, 0.4 + rnd() * 0.9, rnd() * 3, 0, TAU);
         ctx.fill();
       }
       break;
@@ -491,6 +536,484 @@ function makeCrate(f: Factory, variant: number): Sprite {
   });
 }
 
+function makePine(f: Factory, variant: number): Sprite {
+  return sprite(f, 36, 48, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.16)";
+    ctx.beginPath();
+    ctx.ellipse(18, 46, 9, 2.4, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 15, 30, 21, 47, [
+      [0, P.bark],
+      [1, P.barkDark],
+    ]);
+    ctx.fillRect(15.5, 30, 5, 16);
+
+    for (let layer = 2; layer >= 0; layer--) {
+      const top = 4 + layer * 10;
+      const bot = 22 + layer * 10;
+      const half = 6 + layer * 4.2 + variant * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(18, top);
+      ctx.quadraticCurveTo(18 - half * 0.5, bot - 6, 18 - half, bot);
+      ctx.quadraticCurveTo(18, bot + 3, 18 + half, bot);
+      ctx.quadraticCurveTo(18 + half * 0.5, bot - 6, 18, top);
+      ctx.closePath();
+      ctx.fillStyle = linear(ctx, 18 - half, top, 18 + half, bot, [
+        [0, lighten(P.pine, 0.12)],
+        [0.55, P.pine],
+        [1, P.pineDark],
+      ]);
+      ctx.fill();
+      ctx.strokeStyle = rgba(P.pineLight, 0.28);
+      ctx.lineWidth = 0.7;
+      for (let i = 0; i < 4; i++) {
+        const t = 0.32 + i * 0.16;
+        const y = top + (bot - top) * t;
+        const w = half * t * 0.95;
+        ctx.beginPath();
+        ctx.moveTo(18 - w, y);
+        ctx.lineTo(18, y - 2.2);
+        ctx.lineTo(18 + w, y);
+        ctx.stroke();
+      }
+    }
+  });
+}
+
+function makeDeadTree(f: Factory, variant: number): Sprite {
+  return sprite(f, 30, 42, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.16)";
+    ctx.beginPath();
+    ctx.ellipse(15, 40, 7, 2, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 10, 10, 20, 40, [
+      [0, P.bark],
+      [1, P.barkDark],
+    ]);
+    ctx.beginPath();
+    ctx.moveTo(12, 41);
+    ctx.quadraticCurveTo(13, 26, 13, 12);
+    ctx.lineTo(17, 12);
+    ctx.quadraticCurveTo(16, 28, 18, 41);
+    ctx.closePath();
+    ctx.fill();
+
+    const branch = (x0: number, y0: number, x1: number, y1: number, w: number): void => {
+      ctx.strokeStyle = w > 1.2 ? P.bark : P.barkDark;
+      ctx.lineWidth = w;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo((x0 + x1) / 2 + 1.5, (y0 + y1) / 2 - 2, x1, y1);
+      ctx.stroke();
+    };
+    branch(15, 21, 5, 12, 1.8);
+    branch(16, 17, 25 - variant, 8, 1.6);
+    branch(14, 27, 7, 21, 1.4);
+    branch(5, 12, 2, 6, 0.9);
+    branch(24, 9, 27, 3, 0.8);
+    branch(7, 21, 4, 16, 0.8);
+  });
+}
+
+function makeLog(f: Factory, variant: number): Sprite {
+  return sprite(f, 30, 16, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.16)";
+    ctx.beginPath();
+    ctx.ellipse(15, 13.5, 12, 2.2, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 0, 4, 0, 13, [
+      [0, lighten(P.bark, 0.1)],
+      [1, P.barkDark],
+    ]);
+    roundRect(ctx, 2, 4, 26, 9, 4.5);
+    ctx.fill();
+
+    ctx.fillStyle = rgba(P.barkDark, 0.55);
+    ctx.beginPath();
+    ctx.ellipse(27, 8.5, 2.2, 4.5, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = rgba("#c9b78e", 0.55);
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.ellipse(27, 8.5, 1.1, 2.6, 0, 0, TAU);
+    ctx.stroke();
+
+    ctx.fillStyle = rgba(P.leaf, 0.5 + variant * 0.12);
+    ctx.beginPath();
+    ctx.ellipse(9, 6, 3.4, 1.5, -0.2, 0, TAU);
+    ctx.fill();
+  });
+}
+
+function makeReed(f: Factory, variant: number): Sprite {
+  const rnd = mulberry32(6600 + variant * 41);
+  return sprite(f, 18, 20, (ctx) => {
+    for (let i = 0; i < 5; i++) {
+      const x0 = 6 + rnd() * 6;
+      const tipX = 2 + rnd() * 14;
+      const tipY = 2 + rnd() * 5;
+      ctx.strokeStyle = i % 2 === 0 ? rgba(P.leaf, 0.85) : rgba(P.hay, 0.8);
+      ctx.lineWidth = 0.8 + rnd() * 0.8;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x0, 19);
+      ctx.quadraticCurveTo((x0 + tipX) / 2 + 1, 10, tipX, tipY);
+      ctx.stroke();
+    }
+    ctx.fillStyle = rgba("#6a4a2a", 0.85);
+    ctx.beginPath();
+    ctx.ellipse(12, 6, 1.1, 2.6, 0.2, 0, TAU);
+    ctx.fill();
+  });
+}
+
+function makeFlower(f: Factory, variant: number): Sprite {
+  const colors = ["#e7dfc9", "#e3c35a", "#b183c4"];
+  const c = colors[variant % colors.length] as string;
+  return sprite(f, 14, 12, (ctx) => {
+    ctx.strokeStyle = rgba(P.leaf, 0.8);
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(7, 11);
+    ctx.quadraticCurveTo(6, 7, 7, 4);
+    ctx.stroke();
+    ctx.fillStyle = c;
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU;
+      ctx.beginPath();
+      ctx.arc(7 + Math.cos(a) * 1.5, 4 + Math.sin(a) * 1.5, 1, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = rgba("#d9a13c", 0.95);
+    ctx.beginPath();
+    ctx.arc(7, 4, 0.9, 0, TAU);
+    ctx.fill();
+  });
+}
+
+function makeHayBale(f: Factory, variant: number): Sprite {
+  return sprite(f, 26, 18, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.16)";
+    ctx.beginPath();
+    ctx.ellipse(13, 15.5, 10, 2, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 2, 4, 2, 15, [
+      [0, lighten(P.hay, 0.12)],
+      [1, P.hayDark],
+    ]);
+    roundRect(ctx, 2, 4, 22, 11, 3.5);
+    ctx.fill();
+
+    ctx.strokeStyle = rgba(P.hayDark, 0.7);
+    ctx.lineWidth = 1;
+    for (const bx of [7, 13, 19]) {
+      ctx.beginPath();
+      ctx.moveTo(bx, 4.5);
+      ctx.lineTo(bx, 14.5);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = rgba("#d9c084", 0.4);
+    ctx.lineWidth = 0.7;
+    for (let i = 0; i < 4; i++) {
+      const y = 6 + i * 2;
+      ctx.beginPath();
+      ctx.moveTo(3, y);
+      ctx.lineTo(23, y + (variant ? 0.4 : -0.4));
+      ctx.stroke();
+    }
+  });
+}
+
+function makeFence(f: Factory, variant: number): Sprite {
+  return sprite(f, 22, 20, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.14)";
+    ctx.beginPath();
+    ctx.ellipse(11, 18, 9, 1.6, 0, 0, TAU);
+    ctx.fill();
+
+    const wood = linear(ctx, 0, 0, 0, 20, [
+      [0, lighten(P.wood, 0.08)],
+      [1, P.woodDark],
+    ]);
+    ctx.fillStyle = wood;
+    ctx.fillRect(3, 3, 2.8, 15);
+    ctx.fillRect(16, 5, 2.8, 13);
+    ctx.fillStyle = linear(ctx, 0, 8, 0, 12, [
+      [0, lighten(P.wood, 0.02)],
+      [1, P.woodDark],
+    ]);
+    ctx.fillRect(1, 7 + variant * 1.5, 20, 2.4);
+    ctx.fillRect(1, 12 + variant * 1.5, 20, 2.2);
+    ctx.fillStyle = rgba(P.steel, 0.5);
+    ctx.fillRect(4, 8, 0.9, 0.9);
+    ctx.fillRect(17, 13, 0.9, 0.9);
+  });
+}
+
+function makeWall(f: Factory, variant: number): Sprite {
+  const rnd = mulberry32(8800 + variant * 29);
+  return sprite(f, 28, 22, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.16)";
+    ctx.beginPath();
+    ctx.ellipse(14, 20, 12, 2, 0, 0, TAU);
+    ctx.fill();
+
+    for (let row = 0; row < 2; row++) {
+      const y = 6 + row * 7;
+      const off = row === 0 ? 2 : 0;
+      for (let i = 0; i < 2; i++) {
+        const w = 9 + rnd() * 3;
+        const x = 2 + off + i * 12;
+        const drop = row === 0 && i === 1 ? rnd() * 3 : 0;
+        ctx.fillStyle = linear(ctx, x, y, x, y + 8, [
+          [0, lighten(P.stone, 0.1)],
+          [1, P.stoneDark],
+        ]);
+        roundRect(ctx, x, y + drop, w, 7 - drop, 1.6);
+        ctx.fill();
+        ctx.strokeStyle = rgba("#2c2e33", 0.5);
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = rgba(P.leaf, 0.45);
+    ctx.beginPath();
+    ctx.ellipse(6, 18.5, 3, 1.2, 0.1, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(19, 19, 2.2, 1, -0.1, 0, TAU);
+    ctx.fill();
+  });
+}
+
+function makeWell(f: Factory): Sprite {
+  return sprite(f, 28, 26, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.18)";
+    ctx.beginPath();
+    ctx.ellipse(14, 23, 11, 2.4, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 3, 12, 25, 22, [
+      [0, lighten(P.stone, 0.12)],
+      [1, P.stoneDark],
+    ]);
+    ctx.beginPath();
+    ctx.ellipse(14, 17, 10, 6, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "#161d1c";
+    ctx.beginPath();
+    ctx.ellipse(14, 16.5, 6.2, 3.4, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = rgba(lighten(P.stone, 0.25), 0.6);
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.ellipse(14, 17, 10, 6, 0, 0, TAU);
+    ctx.stroke();
+
+    ctx.fillStyle = linear(ctx, 0, 5, 0, 18, [
+      [0, P.wood],
+      [1, P.woodDark],
+    ]);
+    ctx.fillRect(4, 5, 2.4, 12);
+    ctx.fillRect(21.6, 5, 2.4, 12);
+    ctx.fillRect(4, 6, 20, 2.2);
+    ctx.strokeStyle = rgba(P.woodDark, 0.8);
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(14, 8);
+    ctx.lineTo(14, 13);
+    ctx.stroke();
+    ctx.fillStyle = rgba(P.steel, 0.6);
+    ctx.beginPath();
+    ctx.arc(14, 13.5, 1.2, 0, TAU);
+    ctx.fill();
+  });
+}
+
+function makeBarrel(f: Factory, variant: number): Sprite {
+  return sprite(f, 18, 22, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.16)";
+    ctx.beginPath();
+    ctx.ellipse(9, 20, 6, 1.6, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 4, 4, 14, 19, [
+      [0, lighten(P.rust, 0.15)],
+      [0.55, P.rust],
+      [1, P.rustDark],
+    ]);
+    roundRect(ctx, 4, 5, 10, 15, 2.4);
+    ctx.fill();
+
+    ctx.fillStyle = rgba(P.rustDark, 0.85);
+    ctx.beginPath();
+    ctx.ellipse(9, 5.5, 5, 1.7, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = rgba(P.metal, 0.55);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(4, 9);
+    ctx.lineTo(14, 9);
+    ctx.moveTo(4, 16);
+    ctx.lineTo(14, 16);
+    ctx.stroke();
+    ctx.fillStyle = rgba(lighten(P.rust, 0.35), 0.4);
+    ctx.fillRect(5.5, 7, 1.2, 9);
+    if (variant === 1) {
+      ctx.fillStyle = "rgba(30,40,26,0.5)";
+      ctx.beginPath();
+      ctx.ellipse(9, 8, 2.5, 1.4, 0, 0, TAU);
+      ctx.fill();
+    }
+  });
+}
+
+function makeCar(f: Factory, variant: number): Sprite {
+  const body = variant === 0 ? "#7c4a38" : "#3f5560";
+  return sprite(f, 48, 28, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.2)";
+    ctx.beginPath();
+    ctx.ellipse(24, 25, 19, 3, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 0, 12, 0, 25, [
+      [0, lighten(body, 0.12)],
+      [1, darken(body, 0.3)],
+    ]);
+    roundRect(ctx, 3, 12, 42, 11, 3.5);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 0, 4, 0, 14, [
+      [0, lighten(body, 0.05)],
+      [1, darken(body, 0.18)],
+    ]);
+    ctx.beginPath();
+    ctx.moveTo(14, 13);
+    ctx.lineTo(18, 5);
+    ctx.lineTo(31, 5);
+    ctx.lineTo(36, 13);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 18, 5, 31, 12, [
+      [0, "rgba(150,180,190,0.75)"],
+      [1, "rgba(40,60,66,0.9)"],
+    ]);
+    ctx.beginPath();
+    ctx.moveTo(19, 12);
+    ctx.lineTo(22, 6.5);
+    ctx.lineTo(24.5, 6.5);
+    ctx.lineTo(24.5, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(26, 12);
+    ctx.lineTo(26, 6.5);
+    ctx.lineTo(30, 6.5);
+    ctx.lineTo(33, 12);
+    ctx.closePath();
+    ctx.fill();
+    if (variant === 1) {
+      ctx.fillStyle = "rgba(20,28,30,0.85)";
+      ctx.beginPath();
+      ctx.moveTo(26, 12);
+      ctx.lineTo(26, 6.5);
+      ctx.lineTo(30, 6.5);
+      ctx.lineTo(33, 12);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.fillStyle = rgba(P.rustDark, 0.5);
+    ctx.beginPath();
+    ctx.ellipse(10, 18, 4, 2, 0.2, 0, TAU);
+    ctx.fill();
+
+    for (const wx of [12, 36]) {
+      ctx.fillStyle = "#1b1e20";
+      ctx.beginPath();
+      ctx.arc(wx, 23, 4.2, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = "#585c5e";
+      ctx.beginPath();
+      ctx.arc(wx, 23, 1.7, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = "rgba(230,220,180,0.5)";
+    ctx.beginPath();
+    ctx.ellipse(43, 15, 1.5, 1.1, 0, 0, TAU);
+    ctx.fill();
+  });
+}
+
+function makeBackpack(f: Factory, variant: number): Sprite {
+  return sprite(f, 20, 20, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.16)";
+    ctx.beginPath();
+    ctx.ellipse(10, 18, 6.5, 1.5, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 4, 4, 14, 17, [
+      [0, lighten(P.pack, 0.1)],
+      [1, darken(P.pack, 0.22)],
+    ]);
+    roundRect(ctx, 4, 5, 12, 13, 3.5);
+    ctx.fill();
+
+    ctx.fillStyle = darken(P.pack, 0.12);
+    roundRect(ctx, 5, 5, 10, 5, 2.4);
+    ctx.fill();
+    ctx.fillStyle = rgba(lighten(P.pack, 0.2), 0.5);
+    ctx.fillRect(7, 12, 6, 1.4);
+    ctx.fillStyle = rgba(P.steel, 0.7);
+    ctx.fillRect(9, 9.5, 2, 1.6);
+    if (variant === 1) {
+      ctx.fillStyle = rgba(P.cloth, 0.7);
+      ctx.fillRect(5, 14, 10, 2);
+    }
+  });
+}
+
+function makeLocker(f: Factory): Sprite {
+  return sprite(f, 20, 26, (ctx) => {
+    ctx.fillStyle = "rgba(8,12,10,0.18)";
+    ctx.beginPath();
+    ctx.ellipse(10, 24, 7, 1.6, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = linear(ctx, 3, 2, 17, 24, [
+      [0, lighten(P.metal, 0.12)],
+      [1, P.metalDark],
+    ]);
+    roundRect(ctx, 3, 2, 14, 22, 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(20,24,26,0.6)";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(10, 3);
+    ctx.lineTo(10, 23);
+    ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(4.5, 6 + i * 1.6);
+      ctx.lineTo(8.5, 6 + i * 1.6);
+      ctx.stroke();
+    }
+    ctx.fillStyle = rgba("#c9c3a8", 0.8);
+    ctx.fillRect(12, 12, 1.6, 3);
+    ctx.fillStyle = rgba(P.rust, 0.4);
+    ctx.beginPath();
+    ctx.ellipse(15, 20, 1.6, 2.4, 0.3, 0, TAU);
+    ctx.fill();
+  });
+}
+
 function drawPlayer(ctx: Ctx, dir: number, frame: number): void {
   const step = [0, 1, 0, -1][frame] ?? 0;
   const bob = frame === 1 || frame === 3 ? 0.8 : 0;
@@ -649,16 +1172,29 @@ function makeShadow(f: Factory): Sprite {
 export interface Art {
   ground: Sprite[][];
   trees: Sprite[];
+  pines: Sprite[];
   rocks: Sprite[];
   bushes: Sprite[];
+  deadTrees: Sprite[];
+  logs: Sprite[];
+  reeds: Sprite[];
+  flowers: Sprite[];
+  hayBales: Sprite[];
+  fences: Sprite[];
+  walls: Sprite[];
+  wells: Sprite[];
   tent: Sprite;
   crates: Sprite[];
+  barrels: Sprite[];
+  cars: Sprite[];
+  backpacks: Sprite[];
+  lockers: Sprite[];
   player: Sprite[][];
   shadow: Sprite;
   edge: Sprite[][];
 }
 
-const TYPES = ["grass", "grassDark", "dirt", "sand", "water", "deep", "rock", "road"];
+const TYPES = ["grass", "grassDark", "dirt", "sand", "water", "deep", "rock", "road", "scree"];
 
 export function buildArt(f: Factory): Art {
   const edge: Sprite[][] = TYPES.map((t) => [0, 1, 2, 3].map((side) => makeEdge(f, t, side)));
@@ -672,12 +1208,26 @@ export function buildArt(f: Factory): Art {
       makeGround(f, "deep", 6),
       makeGround(f, "rock", 7),
       makeGround(f, "road", 8),
+      makeGround(f, "scree", 9),
     ],
     trees: [makeTrees(f, 0), makeTrees(f, 1), makeTrees(f, 2)],
+    pines: [makePine(f, 0), makePine(f, 1), makePine(f, 2)],
     rocks: [makeRock(f, 0), makeRock(f, 1)],
     bushes: [makeBush(f, 0), makeBush(f, 1)],
+    deadTrees: [makeDeadTree(f, 0), makeDeadTree(f, 1)],
+    logs: [makeLog(f, 0), makeLog(f, 1)],
+    reeds: [makeReed(f, 0), makeReed(f, 1), makeReed(f, 2)],
+    flowers: [makeFlower(f, 0), makeFlower(f, 1), makeFlower(f, 2)],
+    hayBales: [makeHayBale(f, 0), makeHayBale(f, 1)],
+    fences: [makeFence(f, 0), makeFence(f, 1)],
+    walls: [makeWall(f, 0), makeWall(f, 1)],
+    wells: [makeWell(f)],
     tent: makeTent(f),
     crates: [makeCrate(f, 0), makeCrate(f, 1)],
+    barrels: [makeBarrel(f, 0), makeBarrel(f, 1)],
+    cars: [makeCar(f, 0), makeCar(f, 1)],
+    backpacks: [makeBackpack(f, 0), makeBackpack(f, 1)],
+    lockers: [makeLocker(f)],
     player: buildPlayer(f),
     shadow: makeShadow(f),
     edge,

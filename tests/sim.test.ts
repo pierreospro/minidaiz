@@ -1,26 +1,59 @@
 import { describe, expect, it } from "vitest";
 import { mulberry32 } from "../src/engine/rng";
-import { createState, emptyInput, nightAmount, SIM_DT, step, clockString, type InputState } from "../src/sim/sim";
-import { blockedAt, generateWorld, TILE, tilesHash, WORLD_PX, WORLD_TILES } from "../src/sim/world";
+import {
+  addItem,
+  clockString,
+  createState,
+  discoveredCount,
+  emptyInput,
+  GAME_MIN_PER_SEC,
+  itemTotal,
+  nearestContainer,
+  nightAmount,
+  searchContainer,
+  SIM_DT,
+  step,
+  type InputState,
+} from "../src/sim/sim";
+import {
+  biomeAt,
+  biomeHash,
+  blockedAt,
+  generateWorld,
+  MAX_POIS,
+  TILE,
+  tilesHash,
+  WORLD_PX,
+  WORLD_TILES,
+} from "../src/sim/world";
 import { parseSave, restore, serialize } from "../src/sim/save";
+import { BIOME } from "../src/sim/biomes";
+import { ITEMS, rollLoot, type ContainerKind } from "../src/sim/loot";
+
+const SEEDS = [20261130, 12345, 777, 424242, 8, 99];
 
 describe("world generation", () => {
   it("is deterministic for a seed", () => {
     const a = generateWorld(12345);
     const b = generateWorld(12345);
     expect(tilesHash(a)).toBe(tilesHash(b));
+    expect(biomeHash(a)).toBe(biomeHash(b));
     expect(a.spawn).toEqual(b.spawn);
     expect(a.props.length).toBe(b.props.length);
+    expect(a.containers.length).toBe(b.containers.length);
+    expect(a.pois.length).toBe(b.pois.length);
+    expect(a.containers.map((c) => c.loot)).toEqual(b.containers.map((c) => c.loot));
   });
 
   it("differs between seeds", () => {
     const a = generateWorld(1);
     const b = generateWorld(2);
     expect(tilesHash(a)).not.toBe(tilesHash(b));
+    expect(biomeHash(a)).not.toBe(biomeHash(b));
   });
 
   it("spawns on walkable ground", () => {
-    for (const seed of [1, 7, 99, 424242, 0xdeadbeef]) {
+    for (const seed of SEEDS) {
       const w = generateWorld(seed);
       expect(blockedAt(w, w.spawn.x, w.spawn.y)).toBe(false);
       expect(w.spawn.x).toBeGreaterThan(0);
@@ -30,19 +63,98 @@ describe("world generation", () => {
     }
   });
 
-  it("blocks water, rock and props", () => {
+  it("covers every biome on a map", () => {
+    for (const seed of SEEDS) {
+      const w = generateWorld(seed);
+      const seen = new Set<number>();
+      for (let i = 0; i < w.biome.length; i++) seen.add(w.biome[i] as number);
+      for (const b of [BIOME.Meadow, BIOME.Forest, BIOME.Marsh, BIOME.Highlands, BIOME.Farmland]) {
+        expect(seen.has(b), `seed ${seed} missing biome ${b}`).toBe(true);
+      }
+      expect(biomeAt(w, -1, -1)).toBe(BIOME.Meadow);
+      expect(biomeAt(w, WORLD_TILES, WORLD_TILES)).toBe(BIOME.Meadow);
+    }
+  });
+
+  it("blocks water, rock and solid props", () => {
     const w = generateWorld(4242);
     let water = false;
     for (let i = 0; i < w.tiles.length && !water; i++) {
       if (w.tiles[i] === 4 || w.tiles[i] === 5 || w.tiles[i] === 6) water = true;
     }
     expect(water).toBe(true);
-    const propTiles = w.props.filter((p) => p.kind === "tree" || p.kind === "tent" || p.kind === "crate");
-    expect(propTiles.length).toBeGreaterThan(0);
-    for (const p of propTiles.slice(0, 50)) {
+    const solid = w.props.filter((p) =>
+      ["tree", "pine", "rock", "deadTree", "log", "wall", "fence", "hayBale", "well"].includes(p.kind),
+    );
+    expect(solid.length).toBeGreaterThan(0);
+    for (const p of solid.slice(0, 120)) {
       const tx = Math.floor(p.x / TILE);
       const ty = Math.floor(p.y / TILE);
       expect(w.blocked[ty * WORLD_TILES + tx]).toBe(1);
+    }
+  });
+
+  it("places spaced points of interest with containers", () => {
+    for (const seed of SEEDS) {
+      const w = generateWorld(seed);
+      expect(w.pois.length).toBeGreaterThanOrEqual(5);
+      expect(w.pois.length).toBeLessThanOrEqual(MAX_POIS);
+      expect(w.containers.length).toBeGreaterThanOrEqual(15);
+
+      for (let i = 0; i < w.pois.length; i++) {
+        for (let j = i + 1; j < w.pois.length; j++) {
+          const a = w.pois[i]!;
+          const b = w.pois[j]!;
+          const d = Math.hypot(a.x - b.x, a.y - b.y) / TILE;
+          expect(d).toBeGreaterThanOrEqual(24);
+        }
+      }
+
+      for (const poi of w.pois) {
+        expect(poi.r).toBeGreaterThan(0);
+        expect(poi.discovered).toBe(false);
+        const tx = Math.floor(poi.x / TILE);
+        const ty = Math.floor(poi.y / TILE);
+        expect(w.blocked[ty * WORLD_TILES + tx]).toBe(0);
+        expect(tx).toBeGreaterThan(0);
+        expect(ty).toBeGreaterThan(0);
+        expect(tx).toBeLessThan(WORLD_TILES);
+        expect(ty).toBeLessThan(WORLD_TILES);
+      }
+    }
+  });
+
+  it("gives every container valid deterministic loot", () => {
+    const w = generateWorld(20261130);
+    const ids = new Set<number>();
+    for (const c of w.containers) {
+      expect(ids.has(c.id)).toBe(false);
+      ids.add(c.id);
+      expect(c.loot.length).toBeGreaterThanOrEqual(1);
+      expect(c.loot.length).toBeLessThanOrEqual(3);
+      for (const s of c.loot) {
+        expect(ITEMS[s.id], `unknown item ${s.id}`).toBeTruthy();
+        expect(s.n).toBeGreaterThan(0);
+      }
+      const tx = Math.floor(c.x / TILE);
+      const ty = Math.floor(c.y / TILE);
+      expect(w.blocked[ty * WORLD_TILES + tx]).toBe(1);
+      expect(c.loot).toEqual(rollLoot(w.seed, c.id, c.kind));
+    }
+    expect(w.containers.some((c) => c.kind === "crate")).toBe(true);
+    expect(w.containers.some((c) => c.kind === "backpack")).toBe(true);
+  });
+
+  it("rolls loot for every container kind", () => {
+    const kinds: ContainerKind[] = ["crate", "barrel", "car", "backpack", "locker"];
+    for (const kind of kinds) {
+      for (let id = 0; id < 20; id++) {
+        const a = rollLoot(1234, id, kind);
+        const b = rollLoot(1234, id, kind);
+        expect(a).toEqual(b);
+        expect(a.length).toBeGreaterThanOrEqual(1);
+        for (const s of a) expect(ITEMS[s.id]).toBeTruthy();
+      }
     }
   });
 });
@@ -81,13 +193,14 @@ describe("movement", () => {
     }
   });
 
-  it("keeps the clock inside a day", () => {
+  it("keeps the clock inside a day and advances days", () => {
     const w = generateWorld(8);
     const s = createState(w);
-    for (let i = 0; i < 24 * 60 * 5; i++) step(s, w, emptyInput());
+    const ticksPerDay = Math.round((24 * 60) / (SIM_DT * GAME_MIN_PER_SEC));
+    for (let i = 0; i < ticksPerDay * 2 + 10; i++) step(s, w, emptyInput());
     expect(s.clock).toBeGreaterThanOrEqual(0);
     expect(s.clock).toBeLessThan(24 * 60);
-    expect(s.day).toBe(6);
+    expect(s.day).toBe(3);
     expect(clockString(0)).toBe("00:00");
     expect(clockString(13 * 60 + 5)).toBe("13:05");
   });
@@ -99,33 +212,130 @@ describe("movement", () => {
   });
 });
 
+describe("loot and inventory", () => {
+  it("searches a container exactly once", () => {
+    const w = generateWorld(4321);
+    const s = createState(w);
+    const c = w.containers[0]!;
+    s.player.x = c.x;
+    s.player.y = c.y;
+    expect(nearestContainer(s, w)).toBe(0);
+
+    const before = itemTotal(s);
+    const res = searchContainer(s, w, 0);
+    expect(res.ok).toBe(true);
+    expect(res.already).toBe(false);
+    expect(res.items.length).toBe(c.loot.length);
+    expect(c.looted).toBe(true);
+    expect(itemTotal(s)).toBe(before + res.items.reduce((n, x) => n + x.n, 0));
+
+    const again = searchContainer(s, w, 0);
+    expect(again.ok).toBe(true);
+    expect(again.already).toBe(true);
+    expect(again.items.length).toBe(0);
+    expect(itemTotal(s)).toBe(before + res.items.reduce((n, x) => n + x.n, 0));
+  });
+
+  it("refuses a container out of reach", () => {
+    const w = generateWorld(55);
+    const s = createState(w);
+    const c = w.containers[0]!;
+    s.player.x = 8;
+    s.player.y = 8;
+    const res = searchContainer(s, w, 0);
+    expect(res.ok).toBe(false);
+    expect(c.looted).toBe(false);
+  });
+
+  it("counts inventory safely", () => {
+    const w = generateWorld(7);
+    const s = createState(w);
+    addItem(s, "scrap", 3);
+    addItem(s, "scrap", 2);
+    addItem(s, "waterBottle", -4);
+    addItem(s, "bandage", Number.NaN);
+    expect(s.inventory.scrap).toBe(5);
+    expect(s.inventory.waterBottle).toBeUndefined();
+    expect(itemTotal(s)).toBe(5);
+  });
+});
+
+describe("exploration", () => {
+  it("reveals a point of interest when the player gets close", () => {
+    const w = generateWorld(20261130);
+    const s = createState(w);
+    const poi = w.pois[0]!;
+    expect(poi.discovered).toBe(false);
+    s.player.x = poi.x;
+    s.player.y = poi.y;
+    step(s, w, emptyInput());
+    expect(poi.discovered).toBe(true);
+    expect(discoveredCount(w)).toBe(1);
+  });
+});
+
 describe("saves", () => {
-  it("round trips without loss", () => {
+  it("round trips world state without loss", () => {
     const w = generateWorld(99);
     const s = createState(w);
     const inp: InputState = { ...emptyInput(), down: true, right: true, sprint: true };
     for (let i = 0; i < 400; i++) step(s, w, inp);
-    const raw = serialize(s);
+
+    const c = w.containers[0]!;
+    s.player.x = c.x;
+    s.player.y = c.y;
+    searchContainer(s, w, 0);
+    const poi = w.pois[0]!;
+    s.player.x = poi.x;
+    s.player.y = poi.y;
+    step(s, w, emptyInput());
+
+    const raw = serialize(s, w);
     const parsed = parseSave(raw);
     expect(parsed).not.toBeNull();
-    const s2 = createState(generateWorld(99));
-    restore(s2, parsed!);
-    expect(serialize(s2)).toBe(raw);
+
+    const w2 = generateWorld(99);
+    const s2 = createState(w2);
+    restore(s2, w2, parsed!);
+    expect(serialize(s2, w2)).toBe(raw);
+    expect(w2.containers[0]!.looted).toBe(true);
+    expect(w2.pois[0]!.discovered).toBe(true);
+  });
+
+  it("migrates a v1 save", () => {
+    const raw = JSON.stringify({
+      v: 1,
+      seed: 42,
+      ticks: 120,
+      clock: 600,
+      day: 2,
+      player: { x: 100, y: 200, dir: 2, anim: 3 },
+    });
+    const sv = parseSave(raw);
+    expect(sv).not.toBeNull();
+    expect(sv!.v).toBe(2);
+    expect(sv!.inventory).toEqual([]);
+    expect(sv!.looted).toEqual([]);
+    expect(sv!.discovered).toEqual([]);
+    expect(sv!.player.x).toBe(100);
   });
 
   it("rejects junk and clamps bad numbers", () => {
     expect(parseSave(null)).toBeNull();
     expect(parseSave("not json")).toBeNull();
+    expect(parseSave('{"v":3}')).toBeNull();
     expect(parseSave('{"v":2}')).toBeNull();
-    expect(parseSave('{"v":1}')).toBeNull();
     const bad = parseSave(
       JSON.stringify({
-        v: 1,
+        v: 2,
         seed: 5,
         ticks: -10,
         clock: 99999,
         day: 0,
         player: { x: -5000, y: 1e9, dir: 9, anim: 3 },
+        inventory: [["scrap", 4], ["bad"], [3, 4], ["cloth", -2], ["wood", 2.9]],
+        looted: [1, -1, "x", 2.4],
+        discovered: [0, "y"],
       }),
     );
     expect(bad).not.toBeNull();
@@ -135,6 +345,9 @@ describe("saves", () => {
     expect(bad!.player.x).toBe(8);
     expect(bad!.player.y).toBeLessThan(WORLD_PX);
     expect(bad!.player.dir).toBe(0);
+    expect(bad!.inventory).toEqual([["scrap", 4], ["wood", 2]]);
+    expect(bad!.looted).toEqual([1, 2]);
+    expect(bad!.discovered).toEqual([0]);
   });
 
   it("simulates a long run without corruption", () => {
@@ -155,5 +368,6 @@ describe("saves", () => {
     expect(Number.isFinite(s.clock)).toBe(true);
     expect(Number.isFinite(s.player.anim)).toBe(true);
     expect(SIM_DT * 20000).toBeCloseTo(666.67, 1);
+    expect(Object.keys(s.inventory).length).toBe(0);
   });
 });

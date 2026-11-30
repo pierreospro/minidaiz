@@ -1,7 +1,11 @@
 import { blockedAt, WORLD_PX, type World } from "./world";
+import type { LootStack } from "./loot";
 
 export const SIM_HZ = 30;
 export const SIM_DT = 1 / SIM_HZ;
+export const REACH = 30;
+export const GAME_MIN_PER_SEC = 2;
+const REVEAL = 210;
 
 export type Dir = 0 | 1 | 2 | 3;
 
@@ -28,6 +32,7 @@ export interface GameState {
   clock: number;
   day: number;
   player: Player;
+  inventory: Record<string, number>;
 }
 
 export const emptyInput = (): InputState => ({
@@ -52,6 +57,7 @@ export function createState(world: World): GameState {
       moving: false,
       speed: 0,
     },
+    inventory: {},
   };
 }
 
@@ -61,7 +67,7 @@ const SPRINT = 82;
 export function step(s: GameState, w: World, inp: InputState): void {
   s.ticks += 1;
 
-  s.clock += 1;
+  s.clock += SIM_DT * GAME_MIN_PER_SEC;
   if (s.clock >= 24 * 60) {
     s.clock -= 24 * 60;
     s.day += 1;
@@ -93,6 +99,72 @@ export function step(s: GameState, w: World, inp: InputState): void {
 
   s.player.x = Math.min(WORLD_PX - 8, Math.max(8, s.player.x));
   s.player.y = Math.min(WORLD_PX - 2, Math.max(8, s.player.y));
+
+  for (const poi of w.pois) {
+    if (poi.discovered) continue;
+    const ddx = poi.x - s.player.x;
+    const ddy = poi.y - s.player.y;
+    if (ddx * ddx + ddy * ddy < REVEAL * REVEAL) poi.discovered = true;
+  }
+}
+
+export function nearestContainer(s: GameState, w: World): number {
+  let best = -1;
+  let bestD = REACH * REACH;
+  for (let i = 0; i < w.containers.length; i++) {
+    const c = w.containers[i];
+    if (!c) continue;
+    const dx = c.x - s.player.x;
+    const dy = c.y - s.player.y;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+export interface SearchResult {
+  ok: boolean;
+  already: boolean;
+  items: LootStack[];
+}
+
+export function searchContainer(s: GameState, w: World, index: number): SearchResult {
+  const c = w.containers[index];
+  if (!c) return { ok: false, already: false, items: [] };
+  const dx = c.x - s.player.x;
+  const dy = c.y - s.player.y;
+  if (dx * dx + dy * dy > REACH * REACH) return { ok: false, already: false, items: [] };
+  if (c.looted) return { ok: true, already: true, items: [] };
+  c.looted = true;
+  for (const stack of c.loot) addItem(s, stack.id, stack.n);
+  return { ok: true, already: false, items: c.loot.slice() };
+}
+
+export function addItem(s: GameState, id: string, n: number): void {
+  if (!Number.isFinite(n) || n <= 0) return;
+  s.inventory[id] = (s.inventory[id] ?? 0) + Math.floor(n);
+}
+
+export function itemTotal(s: GameState): number {
+  let total = 0;
+  for (const k in s.inventory) total += s.inventory[k] as number;
+  return total;
+}
+
+export function inventoryList(s: GameState): Array<{ id: string; n: number }> {
+  return Object.keys(s.inventory)
+    .map((id) => ({ id, n: s.inventory[id] as number }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n || a.id.localeCompare(b.id));
+}
+
+export function discoveredCount(w: World): number {
+  let n = 0;
+  for (const p of w.pois) if (p.discovered) n++;
+  return n;
 }
 
 export function clockString(clock: number): string {

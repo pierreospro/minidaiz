@@ -1,9 +1,21 @@
 import { createInput } from "./input";
 import { RENDER_SCALE } from "../render/art";
 import { createRenderer, type Camera } from "../render/renderer";
-import { generateWorld, WORLD_PX, type World } from "../sim/world";
-import { clockString, createState, SIM_DT, step, type GameState } from "../sim/sim";
-import { parseSave, restore, SAVE_KEY, serialize } from "../sim/save";
+import { generateWorld, WORLD_PX, TILE, biomeAt, type World } from "../sim/world";
+import {
+  clockString,
+  createState,
+  discoveredCount,
+  itemTotal,
+  nearestContainer,
+  searchContainer,
+  SIM_DT,
+  step,
+  type GameState,
+} from "../sim/sim";
+import { parseSave, restore, SAVE_KEY, LEGACY_KEY, serialize } from "../sim/save";
+import { biomeName } from "../sim/biomes";
+import { CONTAINER_NAME, itemName, type LootStack } from "../sim/loot";
 
 const VIEW_W = 480;
 const VIEW_H = 270;
@@ -22,10 +34,23 @@ function domFactory(w: number, h: number): { canvas: HTMLCanvasElement; ctx: Can
 const canvas = document.getElementById("game") as HTMLCanvasElement | null;
 const boot = document.getElementById("boot");
 const clockEl = document.getElementById("clock");
+const dayEl = document.getElementById("day");
+const biomeEl = document.getElementById("biome");
 const coordsEl = document.getElementById("coords");
 const seedEl = document.getElementById("seed");
+const invEl = document.getElementById("inv");
+const poiEl = document.getElementById("poi");
 const newRunBtn = document.getElementById("newrun");
 const diagEl = document.getElementById("diag");
+const promptEl = document.getElementById("prompt");
+const promptLabel = document.getElementById("prompt-label");
+const interactBtn = document.getElementById("interact") as HTMLButtonElement | null;
+const lootEl = document.getElementById("loot");
+const bannerEl = document.getElementById("banner");
+const bannerTitle = document.getElementById("banner-title");
+const bannerSub = document.getElementById("banner-sub");
+const toastEl = document.getElementById("toast");
+
 let errorCount = 0;
 const showDiag = typeof location !== "undefined" && location.search.includes("diag");
 if (diagEl && showDiag) diagEl.hidden = false;
@@ -64,7 +89,8 @@ function randomSeed(): number {
 
 function loadSave(): { seed: number; data: ReturnType<typeof parseSave> } {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    let raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) raw = localStorage.getItem(LEGACY_KEY);
     const data = parseSave(raw);
     return { seed: data ? data.seed : randomSeed(), data };
   } catch {
@@ -77,10 +103,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   let world: World = generateWorld(loaded.seed);
   let state: GameState = createState(world);
   if (loaded.data) {
-    restore(state, loaded.data);
-    if (Number.isFinite(state.player.x) && Number.isFinite(state.player.y)) {
-      state.player.moving = false;
-    }
+    restore(state, world, loaded.data);
   }
 
   const renderer = createRenderer(domFactory, ctx, { w: VIEW_W, h: VIEW_H });
@@ -98,9 +121,19 @@ function start(ctx: CanvasRenderingContext2D): void {
   let frames = 0;
   let fpsAt = last;
 
+  let prevBiome = biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE));
+  const visitedBiomes = new Set<number>([prevBiome]);
+  const seenPois = new Set<number>();
+  for (const p of world.pois) if (p.discovered) seenPois.add(p.id);
+
+  let bannerTimer = 0;
+  let toastTimer = 0;
+  let lootTimer = 0;
+  let promptState = "";
+
   function save(): void {
     try {
-      localStorage.setItem(SAVE_KEY, serialize(state));
+      localStorage.setItem(SAVE_KEY, serialize(state, world));
     } catch {
       /* storage full or blocked, the run continues */
     }
@@ -108,12 +141,129 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   function refreshHud(): void {
     if (clockEl) clockEl.textContent = clockString(state.clock);
-    if (coordsEl) {
-      coordsEl.textContent = `${Math.round(state.player.x / 16)}, ${Math.round(state.player.y / 16)}`;
+    if (dayEl) dayEl.textContent = `day ${state.day}`;
+    if (biomeEl) {
+      biomeEl.textContent = biomeName(
+        biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE)),
+      );
     }
+    if (coordsEl) coordsEl.textContent = `${Math.round(state.player.x / TILE)}, ${Math.round(state.player.y / TILE)}`;
     if (seedEl) seedEl.textContent = `seed ${state.seed}`;
+    if (invEl) invEl.textContent = `${itemTotal(state)}`;
+    if (poiEl) poiEl.textContent = `${discoveredCount(world)}/${world.pois.length}`;
   }
   refreshHud();
+
+  function showBanner(title: string, sub: string): void {
+    if (!bannerEl || !bannerTitle || !bannerSub) return;
+    bannerTitle.textContent = title;
+    bannerSub.textContent = sub;
+    bannerEl.hidden = false;
+    bannerEl.classList.add("show");
+    window.clearTimeout(bannerTimer);
+    bannerTimer = window.setTimeout(() => {
+      bannerEl.classList.remove("show");
+      bannerTimer = window.setTimeout(() => {
+        bannerEl.hidden = true;
+      }, 500);
+    }, 2200);
+  }
+
+  function showToast(text: string): void {
+    if (!toastEl) return;
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    toastEl.classList.add("show");
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastEl.classList.remove("show");
+      toastTimer = window.setTimeout(() => {
+        toastEl.hidden = true;
+      }, 400);
+    }, 2600);
+  }
+
+  function showLoot(title: string, items: LootStack[]): void {
+    if (!lootEl) return;
+    lootEl.textContent = "";
+    const head = document.createElement("div");
+    head.className = "loot-title";
+    head.textContent = title;
+    lootEl.appendChild(head);
+    for (const s of items) {
+      const row = document.createElement("div");
+      row.className = "loot-row";
+      row.textContent = `+ ${s.n}x ${itemName(s.id)}`;
+      lootEl.appendChild(row);
+    }
+    lootEl.hidden = false;
+    lootEl.classList.add("show");
+    window.clearTimeout(lootTimer);
+    lootTimer = window.setTimeout(() => {
+      lootEl.classList.remove("show");
+      lootTimer = window.setTimeout(() => {
+        lootEl.hidden = true;
+      }, 400);
+    }, 3400);
+  }
+
+  function trySearch(): void {
+    const idx = nearestContainer(state, world);
+    if (idx < 0) {
+      showToast("Nothing to search here");
+      return;
+    }
+    const c = world.containers[idx];
+    if (!c) return;
+    const res = searchContainer(state, world, idx);
+    if (!res.ok) {
+      showToast("Step closer");
+      return;
+    }
+    if (res.already) {
+      showToast("Already searched");
+      return;
+    }
+    showLoot(CONTAINER_NAME[c.kind], res.items);
+    refreshHud();
+    save();
+  }
+
+  if (interactBtn) {
+    interactBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      trySearch();
+    });
+  }
+
+  if (showDiag) {
+    (window as unknown as { __minidaiz?: unknown }).__minidaiz = {
+      get state() {
+        return state;
+      },
+      get world() {
+        return world;
+      },
+      containers() {
+        return world.containers.map((c, i) => ({
+          i,
+          kind: c.kind,
+          x: c.x,
+          y: c.y,
+          looted: c.looted,
+          loot: c.loot,
+        }));
+      },
+      pois() {
+        return world.pois.map((p) => ({ x: p.x, y: p.y, name: p.name, discovered: p.discovered }));
+      },
+      teleport(x: number, y: number) {
+        state.player.x = x;
+        state.player.y = y;
+      },
+      search: trySearch,
+    };
+  }
 
   const newRun = (): void => {
     save();
@@ -122,6 +272,11 @@ function start(ctx: CanvasRenderingContext2D): void {
     state = createState(world);
     cam.x = Math.min(WORLD_PX - VIEW_W, Math.max(0, state.player.x - VIEW_W / 2));
     cam.y = Math.min(WORLD_PX - VIEW_H, Math.max(0, state.player.y - VIEW_H / 2));
+    prevBiome = biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE));
+    visitedBiomes.clear();
+    visitedBiomes.add(prevBiome);
+    seenPois.clear();
+    if (lootEl) lootEl.hidden = true;
     refreshHud();
     save();
   };
@@ -151,12 +306,29 @@ function start(ctx: CanvasRenderingContext2D): void {
   const desiredX = (): number => Math.min(WORLD_PX - VIEW_W, Math.max(0, state.player.x - VIEW_W / 2));
   const desiredY = (): number => Math.min(WORLD_PX - VIEW_H, Math.max(0, state.player.y - VIEW_H / 2));
 
+  function updatePrompt(): void {
+    const idx = nearestContainer(state, world);
+    const c = idx >= 0 ? world.containers[idx] : undefined;
+    const next = c && !c.looted ? CONTAINER_NAME[c.kind] : "";
+    if (next === promptState) return;
+    promptState = next;
+    if (promptEl && promptLabel) {
+      if (next) {
+        promptLabel.textContent = `Search ${next.toLowerCase()}`;
+        promptEl.hidden = false;
+      } else {
+        promptEl.hidden = true;
+      }
+    }
+  }
+
   function frame(now: number): void {
     const elapsedMs = Math.min(250, now - last);
     last = now;
     acc += elapsedMs / 1000;
 
     const inp = input.read();
+    if (input.consumeInteract()) trySearch();
     let steps = 0;
     while (acc >= SIM_DT && steps < 8) {
       step(state, world, inp);
@@ -166,11 +338,27 @@ function start(ctx: CanvasRenderingContext2D): void {
     }
     if (steps === 8) acc = 0;
 
+    const b = biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE));
+    if (b !== prevBiome) {
+      prevBiome = b;
+      if (!visitedBiomes.has(b)) {
+        visitedBiomes.add(b);
+        showBanner(biomeName(b), "new region");
+      }
+    }
+    for (const p of world.pois) {
+      if (p.discovered && !seenPois.has(p.id)) {
+        seenPois.add(p.id);
+        showToast(`Discovered: ${p.name}`);
+      }
+    }
+
     const k = 1 - Math.exp((-10 * elapsedMs) / 1000);
     cam.x += (desiredX() - cam.x) * k;
     cam.y += (desiredY() - cam.y) * k;
 
     renderer.render(state, world, cam, now / 1000);
+    updatePrompt();
     refreshHud();
 
     frames++;

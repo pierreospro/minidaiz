@@ -19,23 +19,30 @@ const dom = new JSDOM(html, {
   virtualConsole: vc,
 });
 const { window } = dom;
-
+const doc = window.document;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
 let diag = "";
 for (let i = 0; i < 40; i++) {
   await wait(150);
-  diag = window.document.getElementById("diag")?.textContent ?? "";
+  diag = doc.getElementById("diag")?.textContent ?? "";
   if (diag.startsWith("running") || diag.startsWith("error")) break;
 }
 
-const canvas = window.document.getElementById("game");
-if (!canvas) { console.log(JSON.stringify({ ok: false, reason: "no canvas", errors })); process.exit(1); }
+const canvas = doc.getElementById("game");
+if (!canvas) {
+  console.log(JSON.stringify({ ok: false, reason: "no canvas", errors }));
+  process.exit(1);
+}
 const ctx = canvas.getContext("2d");
-const w = canvas.width, h = canvas.height;
+const w = canvas.width;
+const h = canvas.height;
 const px = ctx.getImageData(0, 0, w, h).data;
 
-let soft = 0, hard = 0, edges = 0;
-let colors = new Set();
+let soft = 0;
+let hard = 0;
+let edges = 0;
+const colors = new Set();
 for (let y = 0; y < h; y += 2) {
   for (let x = 0; x < w; x += 2) {
     const i = (y * w + x) * 4;
@@ -43,21 +50,110 @@ for (let y = 0; y < h; y += 2) {
     if (x + 1 < w) {
       const j = i + 4;
       const d = Math.abs(px[i] - px[j]) + Math.abs(px[i + 1] - px[j + 1]) + Math.abs(px[i + 2] - px[j + 2]);
-      if (d > 6) { edges++; if (d < 40) soft++; else hard++; }
+      if (d > 6) {
+        edges++;
+        if (d < 40) soft++;
+        else hard++;
+      }
     }
   }
 }
 
+const hud = {
+  clock: doc.getElementById("clock")?.textContent ?? "",
+  day: doc.getElementById("day")?.textContent ?? "",
+  biome: doc.getElementById("biome")?.textContent ?? "",
+  coords: doc.getElementById("coords")?.textContent ?? "",
+  inv: doc.getElementById("inv")?.textContent ?? "",
+  poi: doc.getElementById("poi")?.textContent ?? "",
+  seed: doc.getElementById("seed")?.textContent ?? "",
+  promptHidden: doc.getElementById("prompt")?.hidden ?? null,
+};
+
+window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e" }));
+await wait(350);
+const toast = doc.getElementById("toast");
+const interactToast = toast && !toast.hidden ? toast.textContent : null;
+
+const api = window.__minidaiz;
+let lootFlow = null;
+if (api) {
+  const list = api.containers();
+  const target = list[0];
+  api.teleport(target.x, target.y);
+  await wait(150);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e" }));
+  await wait(350);
+  const lootEl = doc.getElementById("loot");
+  const invAfter = doc.getElementById("inv")?.textContent ?? "";
+  const lootedNow = api.containers()[0]?.looted ?? false;
+  const lootRows = lootEl ? lootEl.querySelectorAll(".loot-row").length : 0;
+  let savedInv = null;
+  try {
+    const raw = window.localStorage.getItem("minidaiz.save.v2");
+    savedInv = raw ? JSON.parse(raw).inventory.length : null;
+  } catch {
+    savedInv = "blocked";
+  }
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e" }));
+  await wait(300);
+  const reToast = doc.getElementById("toast");
+  lootFlow = {
+    kind: target.kind,
+    lootPopupVisible: lootEl ? !lootEl.hidden : null,
+    lootRows,
+    invBefore: hud.inv,
+    invAfter,
+    containerLooted: lootedNow,
+    savedInventoryEntries: savedInv,
+    reSearchToast: reToast && !reToast.hidden ? reToast.textContent : null,
+  };
+}
+
+const seedBefore = hud.seed;
+doc.getElementById("newrun")?.click();
+await wait(400);
+const seedAfter = doc.getElementById("seed")?.textContent ?? "";
+
+let saved = null;
+try {
+  const raw = window.localStorage.getItem("minidaiz.save.v2");
+  saved = raw ? JSON.parse(raw) : null;
+} catch {
+  saved = "blocked";
+}
+
+const lootOk =
+  !!lootFlow &&
+  lootFlow.lootPopupVisible === true &&
+  lootFlow.lootRows >= 1 &&
+  lootFlow.containerLooted === true &&
+  lootFlow.invAfter !== lootFlow.invBefore &&
+  typeof lootFlow.savedInventoryEntries === "number" &&
+  lootFlow.savedInventoryEntries >= 1 &&
+  lootFlow.reSearchToast === "Already searched";
+
 const out = {
-  ok: diag.startsWith("running"),
+  ok: diag.startsWith("running") && errors.length === 0 && interactToast === "Nothing to search here" && lootOk,
   diag,
   canvas: `${w}x${h}`,
   errors: errors.slice(0, 5),
   paletteBuckets5bit: colors.size,
   edgePixels: edges,
   softEdgeRatio: edges ? +(soft / edges).toFixed(3) : null,
-  dpr: window.devicePixelRatio,
-  localStorage: (() => { try { return window.localStorage.length; } catch { return "blocked"; } })(),
+  hud,
+  interactToast,
+  lootFlow,
+  newRunWorks: seedBefore !== seedAfter && seedAfter.startsWith("seed "),
+  savedVersion: saved && saved !== "blocked" ? saved.v : saved,
+  savedShape: saved && saved !== "blocked"
+    ? {
+        hasPlayer: typeof saved.player?.x === "number",
+        hasInventory: Array.isArray(saved.inventory),
+        hasLooted: Array.isArray(saved.looted),
+        hasDiscovered: Array.isArray(saved.discovered),
+      }
+    : null,
 };
 console.log(JSON.stringify(out, null, 2));
 process.exit(out.ok ? 0 : 1);

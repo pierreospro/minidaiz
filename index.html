@@ -6,69 +6,134 @@
     <meta name="theme-color" content="#0d1110" />
     <title>MiniDaiZ</title>
     <style>
-      :root { color-scheme: dark; }
+      :root { color-scheme: dark; --panel: rgba(13, 17, 16, 0.66); --line: rgba(232, 226, 212, 0.14); --ink: #ece6d8; --dim: #9aa39b; --accent: #f0c463; }
       * { box-sizing: border-box; }
       html, body {
         margin: 0; padding: 0; height: 100%; overflow: hidden;
-        background: #0d1110; color: #e8e2d4;
+        background: #0d1110; color: var(--ink);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
         -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
       }
       #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-      canvas {
-        width: 100%; height: 100%; object-fit: contain;
-        display: block; touch-action: none;
-      }
-      #hud { position: fixed; inset: 0; pointer-events: none; padding: 12px 14px; }
-      #top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+      canvas { width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
+      #hud { position: fixed; inset: 0; pointer-events: none; }
       .panel {
-        background: rgba(13, 17, 16, 0.62); border: 1px solid rgba(232, 226, 212, 0.14);
+        background: var(--panel); border: 1px solid var(--line);
         border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.45;
         font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
         backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
       }
-      .panel b { font-weight: 600; color: #f2ecdd; }
-      .dim { color: #9aa39b; }
-      #seed { cursor: pointer; pointer-events: auto; }
-      #seed:hover { border-color: rgba(232, 226, 212, 0.35); }
-      #diag {
-        position: fixed; left: 14px; bottom: 12px; font-size: 11px;
-        color: #9aa39b; font-variant-numeric: tabular-nums;
+      .panel b { font-weight: 600; color: #f6f0e2; }
+      .dim { color: var(--dim); }
+      .accent { color: var(--accent); }
+
+      #readout { position: absolute; left: 14px; top: 12px; min-width: 112px; }
+      #readout .row1 { display: flex; gap: 6px; align-items: baseline; }
+      #biome { font-weight: 600; color: #e9e2cf; letter-spacing: 0.02em; }
+
+      #stats { position: absolute; left: 14px; bottom: 12px; display: flex; gap: 10px; align-items: center; font-size: 11px; }
+      #stats .stat { display: flex; gap: 4px; align-items: baseline; }
+      #stats .k { color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; font-size: 9.5px; }
+      #stats .v { font-weight: 600; font-size: 12px; }
+
+      #sys { position: absolute; right: 14px; bottom: 12px; display: flex; gap: 8px; align-items: center; }
+      #seed { cursor: pointer; pointer-events: auto; font-size: 11px; }
+      #seed:hover { color: var(--ink); }
+      #newrun {
+        pointer-events: auto; cursor: pointer; font: inherit; color: inherit;
+        background: transparent; border: 1px solid rgba(232, 226, 212, 0.28);
+        border-radius: 6px; padding: 3px 8px; font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase;
       }
-      #bottom { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; gap: 8px; }
-      #hint { font-size: 12px; color: #b9c0b7; }
+      #newrun:hover { border-color: rgba(232, 226, 212, 0.55); background: rgba(232, 226, 212, 0.06); }
+
+      #promptwrap { position: absolute; left: 0; right: 0; bottom: 15%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+      #prompt {
+        pointer-events: auto; cursor: pointer; font: inherit; color: #1a1a12;
+        background: rgba(240, 196, 99, 0.94); border: none; border-radius: 8px;
+        padding: 7px 14px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+      }
+      #prompt:hover { background: #f6cf7c; }
+      #hint { font-size: 11.5px; color: #b9c0b7; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; }
       #hint em { font-style: normal; color: #f2ecdd; }
+
+      #banner {
+        position: absolute; left: 50%; top: 12%; transform: translate(-50%, -6px);
+        text-align: center; opacity: 0; transition: opacity .45s ease, transform .45s ease;
+        padding: 6px 18px; border-radius: 10px; background: rgba(13, 17, 16, 0.55);
+        border: 1px solid rgba(240, 196, 99, 0.2); backdrop-filter: blur(4px);
+      }
+      #banner.show { opacity: 1; transform: translate(-50%, 0); }
+      #banner-title { font-size: 20px; font-weight: 600; letter-spacing: 0.04em; color: #f4eddb; }
+      #banner-sub { font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); margin-top: 1px; }
+
+      #toast {
+        position: absolute; left: 50%; top: calc(12% + 62px); transform: translate(-50%, -4px);
+        padding: 5px 12px; border-radius: 20px; font-size: 12px;
+        background: rgba(13, 17, 16, 0.82); border: 1px solid rgba(232, 226, 212, 0.18);
+        opacity: 0; transition: opacity .3s ease, transform .3s ease; white-space: nowrap;
+      }
+      #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+      #loot {
+        position: absolute; left: 50%; bottom: 23%; transform: translate(-50%, 6px);
+        min-width: 168px; padding: 9px 12px; border-radius: 10px;
+        background: rgba(13, 17, 16, 0.9); border: 1px solid rgba(240, 196, 99, 0.32);
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+        opacity: 0; transition: opacity .3s ease, transform .3s ease;
+      }
+      #loot.show { opacity: 1; transform: translate(-50%, 0); }
+      .loot-title { font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+      .loot-row { font-size: 12.5px; color: #ece6d8; line-height: 1.5; }
+
+      #diag { position: absolute; left: 14px; top: 50%; font-size: 10.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
       #boot {
         position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
         background: #0d1110; z-index: 10; transition: opacity .35s ease; font-size: 13px; color: #9aa39b;
       }
       #boot.done { opacity: 0; pointer-events: none; }
-      #newrun {
-        pointer-events: auto; cursor: pointer; font: inherit; color: inherit;
-        background: transparent; border: 1px solid rgba(232, 226, 212, 0.28);
-        border-radius: 6px; padding: 3px 8px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase;
+
+      @media (max-width: 560px) {
+        #hint { display: none; }
+        .panel { font-size: 11px; }
+        #banner-title { font-size: 17px; }
+        #stats { font-size: 10px; }
+        #readout { min-width: 96px; }
+        #sys { gap: 6px; }
       }
-      #newrun:hover { border-color: rgba(232, 226, 212, 0.55); background: rgba(232, 226, 212, 0.06); }
-      @media (max-width: 560px) { #hint { display: none; } .panel { font-size: 11px; } }
     </style>
   </head>
   <body>
     <div id="stage"><canvas id="game" width="960" height="540"></canvas></div>
     <div id="hud">
-      <div id="top">
-        <div class="panel" id="readout">
-          <div><b id="clock">08:00</b> <span class="dim">day 1</span></div>
-          <div class="dim" id="coords">0, 0</div>
-        </div>
-        <div class="panel">
-          <div class="dim" id="seed">seed 0000</div>
-          <button id="newrun" type="button">new run</button>
-        </div>
+      <div class="panel" id="readout">
+        <div class="row1"><b id="clock">08:00</b> <span class="dim" id="day">day 1</span></div>
+        <div id="biome">Meadow</div>
+        <div class="dim" id="coords">0, 0</div>
       </div>
-      <div id="bottom"><div class="panel" id="hint"><em>WASD</em> move <span class="dim">&middot;</span> <em>Shift</em> sprint <span class="dim">&middot;</span> drag to move on touch</div></div>
+
+      <div class="panel" id="stats">
+        <div class="stat"><span class="k">Bag</span><span class="v" id="inv">0</span></div>
+        <div class="stat"><span class="k">Sites</span><span class="v" id="poi">0/0</span></div>
+      </div>
+
+      <div class="panel" id="sys">
+        <span class="dim" id="seed">seed 0000</span>
+        <button id="newrun" type="button">new run</button>
+      </div>
+
+      <div id="promptwrap">
+        <button id="prompt" type="button" hidden><span id="prompt-label">Search supply crate</span></button>
+        <div id="hint"><em>WASD</em> move <span class="dim">&middot;</span> <em>Shift</em> sprint <span class="dim">&middot;</span> <em>E</em> search <span class="dim">&middot;</span> drag on touch</div>
+      </div>
+
+      <div id="banner" hidden><div id="banner-title"></div><div id="banner-sub"></div></div>
+      <div id="toast" hidden></div>
+      <div id="loot" hidden></div>
+
+      <div id="diag" hidden>boot</div>
     </div>
     <div id="boot">surviving landscape</div>
-    <div class="panel" id="diag" hidden>boot</div>
     <script type="module" src="/src/game/main.ts"></script>
   </body>
 </html>

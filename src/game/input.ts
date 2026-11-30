@@ -2,15 +2,18 @@ import { emptyInput, type InputState } from "../sim/sim";
 
 export interface InputSource {
   read(): InputState;
+  consumeInteract(): boolean;
 }
 
 export function createInput(target: HTMLElement): InputSource {
   const keys = new Set<string>();
+  let interact = false;
   const touch = { active: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0, dist: 0 };
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
     keys.add(e.key.toLowerCase());
+    if ((e.key === "e" || e.key === "E") && !e.repeat) interact = true;
   };
   const onKeyUp = (e: KeyboardEvent): void => {
     keys.delete(e.key.toLowerCase());
@@ -82,6 +85,11 @@ export function createInput(target: HTMLElement): InputSource {
         if (touch.dist > 78) inp.sprint = true;
       }
       return inp;
+    },
+    consumeInteract(): boolean {
+      if (!interact) return false;
+      interact = false;
+      return true;
     },
   };
 }
