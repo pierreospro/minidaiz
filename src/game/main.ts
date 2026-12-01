@@ -55,9 +55,11 @@ import {
 import { biomeName } from "../sim/biomes";
 import { enterVehicle, exitVehicle, nearestVehicle, refuel } from "../sim/vehicles";
 import {
+  QUEST_STEPS,
   TRADES,
   acceptQuest,
   claimQuest,
+  currentQuest,
   nearDog,
   questReady,
   recruitDog,
@@ -466,15 +468,22 @@ function start(ctx: CanvasRenderingContext2D): void {
   function renderQuestBtn(): void {
     if (!questBtn) return;
     if (state.questStage === 0) {
+      const q = QUEST_STEPS[0]!;
       questBtn.disabled = false;
-      questBtn.textContent = "Accept work: bring 3 cloth for a scope";
-    } else if (state.questStage === 1) {
-      const have = state.inventory.cloth ?? 0;
-      questBtn.disabled = !questReady(state);
-      questBtn.textContent = questReady(state) ? "Hand over 3 cloth: claim scope" : `Bring 3 cloth (${Math.min(3, have)}/3)`;
+      questBtn.textContent = `Accept work: bring ${q.n} ${q.itemLabel} for a ${q.rewardLabel}`;
     } else {
-      questBtn.disabled = true;
-      questBtn.textContent = "Work complete";
+      const q = currentQuest(state);
+      if (!q) {
+        questBtn.disabled = true;
+        questBtn.textContent = "All work complete";
+        return;
+      }
+      const have = state.inventory[q.item] ?? 0;
+      const ready = questReady(state);
+      questBtn.disabled = !ready;
+      questBtn.textContent = ready
+        ? `Hand over ${q.n} ${q.itemLabel}: claim ${q.rewardLabel}`
+        : `Bring ${q.n} ${q.itemLabel} (${Math.min(q.n, have)}/${q.n})`;
     }
   }
 
@@ -493,9 +502,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   if (questBtn) {
     questBtn.addEventListener("click", () => {
       if (state.questStage === 0) acceptQuest(state);
-      else if (state.questStage === 1 && claimQuest(state)) {
-        /* claimed */
-      }
+      else claimQuest(state);
       refreshTradeList();
       refreshHud();
       save();
@@ -1797,7 +1804,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       },
       quest() {
         if (state.questStage === 0) acceptQuest(state);
-        else if (state.questStage === 1) claimQuest(state);
+        else claimQuest(state);
         afterUse();
         return state.questStage;
       },

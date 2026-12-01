@@ -411,7 +411,7 @@ export function parseSave(raw: string | null): SaveV11 | null {
     vehicle: readVehicle(d.vehicle),
     driving: d.driving === true && readVehicle(d.vehicle) !== null,
     dog: readDog(d.dog),
-    questStage: finite(d.questStage) ? Math.max(0, Math.min(2, Math.floor(d.questStage))) : 0,
+    questStage: finite(d.questStage) ? Math.max(0, Math.min(4, Math.floor(d.questStage))) : 0,
     banditSpawned: Array.isArray(d.banditSpawned) ? d.banditSpawned.filter(finite).map((n) => Math.floor(n)) : [],
     looted: readIds(d.looted),
     discovered: readIds(d.discovered),

@@ -851,6 +851,26 @@ describe("people", () => {
     expect(s.inventory.cloth).toBeUndefined();
   });
 
+  it("runs the full trader quest chain", () => {
+    const w = generateWorld(2031);
+    const s = createState(w);
+    acceptQuest(s);
+    expect(s.questStage).toBe(1);
+    s.inventory.cloth = 3;
+    expect(claimQuest(s)).toBe(true);
+    expect(s.questStage).toBe(2);
+    expect(s.inventory.scope).toBe(1);
+    s.inventory.scrap = 4;
+    expect(claimQuest(s)).toBe(true);
+    expect(s.questStage).toBe(3);
+    expect(s.inventory.rifleAmmo).toBe(12);
+    s.inventory.cookedMeat = 2;
+    expect(claimQuest(s)).toBe(true);
+    expect(s.questStage).toBe(4);
+    expect(s.inventory.militaryPack).toBe(1);
+    expect(claimQuest(s)).toBe(false);
+  });
+
   it("spawns bandits when the player reaches a ruin", () => {
     const w = generateWorld(20261130);
     const s = createState(w);

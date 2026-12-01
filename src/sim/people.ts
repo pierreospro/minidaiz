@@ -143,25 +143,55 @@ export function trade(s: GameState, index: number): boolean {
   return true;
 }
 
+export interface QuestStep {
+  item: string;
+  n: number;
+  reward: string;
+  rn: number;
+  itemLabel: string;
+  rewardLabel: string;
+}
+
+export const QUEST_STEPS: QuestStep[] = [
+  { item: "cloth", n: 3, reward: "scope", rn: 1, itemLabel: "cloth", rewardLabel: "scope" },
+  { item: "scrap", n: 4, reward: "rifleAmmo", rn: 12, itemLabel: "scrap", rewardLabel: "12 rifle rounds" },
+  { item: "cookedMeat", n: 2, reward: "militaryPack", rn: 1, itemLabel: "cooked meat", rewardLabel: "military backpack" },
+];
+
+export const QUEST_DONE = QUEST_STEPS.length + 1;
+
+export function currentQuest(s: GameState): QuestStep | null {
+  if (s.questStage < 1 || s.questStage > QUEST_STEPS.length) return null;
+  return QUEST_STEPS[s.questStage - 1] ?? null;
+}
+
 export function questReady(s: GameState): boolean {
-  return s.questStage === 1 && (s.inventory.cloth ?? 0) >= 3;
+  const q = currentQuest(s);
+  return !!q && (s.inventory[q.item] ?? 0) >= q.n;
 }
 
 export function acceptQuest(s: GameState): void {
   if (s.questStage !== 0) return;
   s.questStage = 1;
-  s.notices.push("Trader quest: bring 3 cloth for a scope");
+  const q = QUEST_STEPS[0]!;
+  s.notices.push(`Trader quest: bring ${q.n} ${q.itemLabel} for a ${q.rewardLabel}`);
 }
 
 export function claimQuest(s: GameState): boolean {
-  if (!questReady(s)) return false;
-  const have = s.inventory.cloth ?? 0;
-  if (have - 3 <= 0) delete s.inventory.cloth;
-  else s.inventory.cloth = have - 3;
-  s.inventory.scope = (s.inventory.scope ?? 0) + 1;
-  s.questStage = 2;
+  const q = currentQuest(s);
+  if (!q || !questReady(s)) return false;
+  const have = s.inventory[q.item] ?? 0;
+  if (have - q.n <= 0) delete s.inventory[q.item];
+  else s.inventory[q.item] = have - q.n;
+  s.inventory[q.reward] = (s.inventory[q.reward] ?? 0) + q.rn;
+  s.questStage += 1;
   gainXp(s, 100);
-  s.notices.push("Quest complete. Scope received.");
+  const next = currentQuest(s);
+  s.notices.push(
+    next
+      ? `Quest complete. ${q.rewardLabel} received. Next: bring ${next.n} ${next.itemLabel} for a ${next.rewardLabel}.`
+      : `All trader work complete. ${q.rewardLabel} received.`,
+  );
   return true;
 }
 
