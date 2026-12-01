@@ -1,4 +1,4 @@
-import { blockedAt, WORLD_PX, type World } from "./world";
+import { blockedAt, walkableNear, WORLD_PX, type World } from "./world";
 import type { GameState } from "./sim";
 
 export interface Vehicle {
@@ -11,10 +11,8 @@ export interface Vehicle {
 }
 
 export function createVehicle(w: World): Vehicle {
-  const convoy = w.pois.find((p) => p.kind === "convoy") ?? w.pois[0];
-  const x = (convoy?.x ?? w.spawn.x) + 36;
-  const y = (convoy?.y ?? w.spawn.y) - 28;
-  return { x, y, angle: 0, speed: 0, fuel: 45, hp: 120 };
+  const spot = walkableNear(w, w.spawn.x + 72, w.spawn.y + 16);
+  return { x: spot.x, y: spot.y, angle: 0, speed: 0, fuel: 65, hp: 160 };
 }
 
 export function nearestVehicle(s: GameState): Vehicle | null {

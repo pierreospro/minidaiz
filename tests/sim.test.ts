@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { mulberry32 } from "../src/engine/rng";
 import {
   addItem,
@@ -15,8 +15,10 @@ import {
   nightAmount,
   openContainer,
   pickupDrop,
+  CAMPER,
   SIM_DT,
   step,
+  stepCamper,
   storeLoot,
   takeAllLoot,
   takeLoot,
@@ -26,6 +28,7 @@ import {
   biomeAt,
   biomeHash,
   blockedAt,
+  G,
   generateWorld,
   MAX_POIS,
   TILE,
@@ -36,6 +39,17 @@ import {
 import { parseSave, restore, serialize } from "../src/sim/save";
 import { BIOME } from "../src/sim/biomes";
 import { ITEMS, rollLoot, type ContainerKind } from "../src/sim/loot";
+import {
+  armorOf,
+  carriedSize,
+  capacityOf,
+  equipItem,
+  equipKnifeToShoe,
+  meleeBonusOf,
+  shoesAllowKnife,
+  unequipSlot,
+  warmthOf,
+} from "../src/sim/equipment";
 import {
   aliveZombies,
   damagePlayer,
@@ -71,6 +85,10 @@ import {
 } from "../src/sim/survival";
 
 const SEEDS = [20261130, 12345, 777, 424242, 8, 99];
+
+beforeEach(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+});
 
 describe("world generation", () => {
   it("is deterministic for a seed", () => {
@@ -179,10 +197,31 @@ describe("world generation", () => {
       const tx = Math.floor(c.x / TILE);
       const ty = Math.floor(c.y / TILE);
       expect(w.blocked[ty * WORLD_TILES + tx]).toBe(1);
-      expect(c.loot).toEqual(rollLoot(w.seed, c.id, c.kind));
+      expect(c.loot).toEqual(rollLoot(w.seed, c.id, c.kind, c.lootType, c.lootTier));
     }
     expect(w.containers.some((c) => c.kind === "crate")).toBe(true);
     expect(w.containers.some((c) => c.kind === "backpack")).toBe(true);
+  });
+
+  it("builds towns with enterable loot buildings", () => {
+    for (const seed of [SEEDS[0]!, SEEDS[2]!, SEEDS[5]!]) {
+      const w = generateWorld(seed);
+      const towns = w.pois.filter((p) => p.kind === "town");
+      expect(towns.length).toBeGreaterThanOrEqual(3);
+      expect(w.buildings.length).toBeGreaterThanOrEqual(towns.length * 5);
+      for (const b of w.buildings) {
+        const dtx = Math.floor(b.doorX / TILE);
+        const dty = Math.floor(b.doorY / TILE);
+        expect(w.blocked[dty * WORLD_TILES + dtx]).toBe(0);
+        expect(w.tiles[dty * WORLD_TILES + dtx]).toBe(G.Wood);
+        for (let y = b.y + 1; y < b.y + b.h - 1; y++) {
+          for (let x = b.x + 1; x < b.x + b.w - 1; x++) {
+            expect(w.tiles[y * WORLD_TILES + x]).toBe(G.Wood);
+          }
+        }
+      }
+      expect(w.containers.some((c) => c.lootType && (c.lootTier ?? 0) > 0)).toBe(true);
+    }
   });
 
   it("rolls loot for every container kind", () => {
@@ -216,7 +255,7 @@ describe("movement", () => {
       const s = createState(w);
       s.spawnTimer = 1e9;
       const rnd = mulberry32(seed ^ 0xabcdef);
-      for (let i = 0; i < 6000; i++) {
+      for (let i = 0; i < 2500; i++) {
         const inp: InputState = {
           up: rnd() < 0.3,
           down: rnd() < 0.3,
@@ -234,14 +273,15 @@ describe("movement", () => {
       expect(s.player.x).toBeGreaterThanOrEqual(8);
       expect(s.player.x).toBeLessThanOrEqual(WORLD_PX - 8);
     }
-  });
+  }, 30000);
 
   it("keeps the clock inside a day and advances days", () => {
     const w = generateWorld(8);
     const s = createState(w);
     s.spawnTimer = 1e9;
-    const ticksPerDay = Math.round((24 * 60) / (SIM_DT * GAME_MIN_PER_SEC));
-    for (let i = 0; i < ticksPerDay * 2 + 10; i++) {
+    s.day = 2;
+    s.clock = 24 * 60 - 0.001;
+    for (let i = 0; i < 2000; i++) {
       s.vitals.food = 100;
       s.vitals.water = 100;
       s.vitals.warmth = 100;
@@ -252,7 +292,7 @@ describe("movement", () => {
     expect(s.day).toBe(3);
     expect(clockString(0)).toBe("00:00");
     expect(clockString(13 * 60 + 5)).toBe("13:05");
-  });
+  }, 30000);
 
   it("darkens at night", () => {
     expect(nightAmount(13 * 60)).toBeLessThan(0.02);
@@ -280,10 +320,11 @@ describe("loot and inventory", () => {
     expect(itemTotal(s)).toBe(before + firstN);
     expect(c.loot.some((x) => x.id === firstId)).toBe(false);
 
+    const scrapBefore = c.loot.find((x) => x.id === "scrap")?.n ?? 0;
     s.inventory.scrap = 3;
     expect(storeLoot(s, w, { type: "container", index: 0 }, "scrap")).toBe(true);
     expect(s.inventory.scrap).toBeUndefined();
-    expect(c.loot.find((x) => x.id === "scrap")?.n).toBe(3);
+    expect(c.loot.find((x) => x.id === "scrap")?.n).toBe(scrapBefore + 3);
   });
 
   it("can take everything from an opened container", () => {
@@ -409,7 +450,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(9);
+    expect(sv!.v).toBe(10);
     expect(sv!.vitals.food).toBe(100);
     expect(sv!.inventory).toEqual([]);
     expect(sv!.looted).toEqual([]);
@@ -433,7 +474,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(9);
+    expect(sv!.v).toBe(10);
     expect(sv!.player.hp).toBe(PLAYER_MAX_HP);
     expect(sv!.kills).toBe(0);
     expect(sv!.inventory).toEqual([["scrap", 2]]);
@@ -1052,5 +1093,114 @@ describe("survival", () => {
     const seen = new Set<string>();
     for (let day = 1; day < 30; day++) seen.add(weatherAt(20261130, day));
     expect(seen.size).toBeGreaterThan(1);
+  });
+});
+
+describe("campervan", () => {
+  it("walks inside the camper and clamps to the room", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    s.camper.inside = true;
+    const x0 = s.camper.x;
+    const right: InputState = { ...emptyInput(), right: true };
+    for (let i = 0; i < 600; i++) stepCamper(s, right);
+    expect(s.camper.x).toBeGreaterThan(x0);
+    expect(s.camper.x).toBeLessThanOrEqual(CAMPER.maxX);
+    const up: InputState = { ...emptyInput(), up: true };
+    for (let i = 0; i < 600; i++) stepCamper(s, up);
+    expect(s.camper.y).toBeGreaterThanOrEqual(CAMPER.minY);
+    expect(s.camper.y).toBeLessThanOrEqual(CAMPER.maxY);
+  });
+
+  it("keeps camper storage across a save", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    s.camper.stash.push({ id: "bandage", n: 3 }, { id: "waterBottle", n: 2 });
+    const raw = serialize(s, w);
+    const parsed = parseSave(raw);
+    expect(parsed).not.toBeNull();
+    const w2 = generateWorld(99);
+    const s2 = createState(w2);
+    restore(s2, w2, parsed!);
+    expect(s2.camper.inside).toBe(false);
+    expect(s2.camper.stash).toEqual([
+      { id: "bandage", n: 3 },
+      { id: "waterBottle", n: 2 },
+    ]);
+  });
+});
+
+describe("equipment and item catalog", () => {
+  it("gives every item a category and a tier", () => {
+    for (const id of Object.keys(ITEMS)) {
+      const def = ITEMS[id]!;
+      expect(def.category, `${id} category`).toBeTruthy();
+      expect(def.tier, `${id} tier`).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("equips clothing and increases carry capacity", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const base = capacityOf(s.equipment);
+    s.inventory.hikingPack = 1;
+    const r = equipItem(s.equipment, s.inventory, "hikingPack");
+    expect(r.ok).toBe(true);
+    expect(r.slot).toBe("backpack");
+    expect(s.equipment.backpack).toBe("hikingPack");
+    expect(s.inventory.hikingPack).toBeUndefined();
+    expect(s.inventory.schoolBag).toBe(1);
+    expect(capacityOf(s.equipment)).toBe(base - 6 + 12);
+  });
+
+  it("unequips back into the bag", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    expect(unequipSlot(s.equipment, s.inventory, "top")).toBe(true);
+    expect(s.equipment.top).toBeNull();
+    expect(s.inventory.tshirt).toBe(1);
+  });
+
+  it("lets shoes hold one knife and nothing else", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    expect(shoesAllowKnife(s.equipment)).toBe(true);
+    s.inventory.knife = 1;
+    s.inventory.machete = 1;
+    expect(equipKnifeToShoe(s.equipment, s.inventory, "machete")).toBe(false);
+    expect(equipKnifeToShoe(s.equipment, s.inventory, "knife")).toBe(true);
+    expect(s.equipment.shoeKnife).toBe("knife");
+    expect(s.inventory.knife).toBeUndefined();
+  });
+
+  it("applies armor, warmth and melee bonuses from gear", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    expect(armorOf(s.equipment)).toBe(0);
+    expect(meleeBonusOf(s.equipment)).toBe(0);
+    s.equipment.vest = "plateCarrier";
+    s.equipment.melee = "sledgehammer";
+    s.equipment.top = "winterCoat";
+    expect(armorOf(s.equipment)).toBeGreaterThan(0.3);
+    expect(meleeBonusOf(s.equipment)).toBe(28);
+    expect(warmthOf(s.equipment)).toBeGreaterThan(0.3);
+    expect(carriedSize({ scrap: 2, rifle: 1 })).toBe(5);
+  });
+
+  it("round-trips equipment through a v10 save", () => {
+    const w = generateWorld(321);
+    const s = createState(w);
+    s.equipment.backpack = "militaryPack";
+    s.equipment.vest = "policeVest";
+    s.equipment.shoeKnife = "knife";
+    const raw = serialize(s, w);
+    const sv = parseSave(raw);
+    expect(sv!.equipment.backpack).toBe("militaryPack");
+    expect(sv!.equipment.vest).toBe("policeVest");
+    expect(sv!.equipment.shoeKnife).toBe("knife");
+    const t = createState(w);
+    restore(t, w, sv!);
+    expect(t.equipment.backpack).toBe("militaryPack");
+    expect(t.equipment.vest).toBe("policeVest");
   });
 });

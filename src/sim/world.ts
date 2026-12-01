@@ -1,11 +1,11 @@
 import { fbm, hash2 } from "../engine/rng";
 import { BIOME, pickBiome } from "./biomes";
-import { rollLoot, type ContainerKind, type LootStack } from "./loot";
+import { rollLoot, type ContainerKind, type LootStack, type LootType } from "./loot";
 
 export const TILE = 16;
-export const WORLD_TILES = 320;
+export const WORLD_TILES = 1024;
 export const WORLD_PX = TILE * WORLD_TILES;
-export const MAX_POIS = 14;
+export const MAX_POIS = 80;
 
 export const G = {
   Grass: 0,
@@ -17,6 +17,9 @@ export const G = {
   Rock: 6,
   Road: 7,
   Scree: 8,
+  Wood: 9,
+  Concrete: 10,
+  Wall: 11,
 } as const;
 
 export type PropKind =
@@ -67,9 +70,42 @@ export interface Container {
   v: number;
   loot: LootStack[];
   looted: boolean;
+  lootType?: LootType;
+  lootTier?: number;
 }
 
-export type PoiKind = "camp" | "convoy" | "ruin" | "farm" | "hunt" | "drop";
+export type PoiKind = "camp" | "convoy" | "ruin" | "farm" | "hunt" | "drop" | "town";
+
+export type BuildingKind =
+  | "house"
+  | "apartment"
+  | "cabin"
+  | "shop"
+  | "pharmacy"
+  | "clinic"
+  | "police"
+  | "school"
+  | "church"
+  | "cafe"
+  | "diner"
+  | "hardware"
+  | "gunShop"
+  | "garage"
+  | "warehouse"
+  | "barn"
+  | "office"
+  | "military";
+
+export interface Building {
+  id: number;
+  kind: BuildingKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  doorX: number;
+  doorY: number;
+}
 
 export interface Poi {
   id: number;
@@ -89,6 +125,7 @@ export interface World {
   props: Prop[];
   containers: Container[];
   pois: Poi[];
+  buildings: Building[];
   spawn: { x: number; y: number };
 }
 
@@ -99,6 +136,7 @@ const POI_NAME: Record<PoiKind, string> = {
   farm: "Abandoned Farm",
   hunt: "Hunting Camp",
   drop: "Supply Drop",
+  town: "Town",
 };
 
 const POI_RADIUS: Record<PoiKind, number> = {
@@ -108,6 +146,7 @@ const POI_RADIUS: Record<PoiKind, number> = {
   farm: 5,
   hunt: 4,
   drop: 3,
+  town: 16,
 };
 
 const POI_PROPS: Partial<Record<PoiKind, Array<[PropKind, number, number]>>> = {
@@ -169,6 +208,7 @@ const POI_CONTAINERS: Record<PoiKind, Array<[ContainerKind, number, number]>> = 
     ["barrel", 0, 1],
     ["locker", 0, 2],
   ],
+  town: [],
 };
 
 export function tileAt(w: World, tx: number, ty: number): number {
@@ -186,7 +226,15 @@ function isWater(t: number): boolean {
 }
 
 function isLand(t: number): boolean {
-  return t === G.Grass || t === G.GrassDark || t === G.Dirt || t === G.Sand || t === G.Scree;
+  return (
+    t === G.Grass ||
+    t === G.GrassDark ||
+    t === G.Dirt ||
+    t === G.Sand ||
+    t === G.Scree ||
+    t === G.Wood ||
+    t === G.Concrete
+  );
 }
 
 function groundFor(biome: number, tx: number, ty: number, seed: number): number {
@@ -215,12 +263,43 @@ export function generateWorld(seed: number): World {
   const cx = Math.floor(WORLD_TILES / 2);
   const cy = Math.floor(WORLD_TILES / 2);
 
+  const STEP = 4;
+  const GN = Math.ceil(WORLD_TILES / STEP) + 1;
+  const elevG = new Float32Array(GN * GN);
+  const moistG = new Float32Array(GN * GN);
+  const heatG = new Float32Array(GN * GN);
+  for (let gy = 0; gy < GN; gy++) {
+    for (let gx = 0; gx < GN; gx++) {
+      const wx = gx * STEP;
+      const wy = gy * STEP;
+      const gi = gy * GN + gx;
+      elevG[gi] = fbm(wx * 0.012, wy * 0.012, seed);
+      moistG[gi] = fbm(wx * 0.021 + 40, wy * 0.021 + 40, seed ^ 0x9e3779b9);
+      heatG[gi] = fbm(wx * 0.0065 + 700, wy * 0.0065 + 700, seed ^ 0x5bd1e995);
+    }
+  }
+  const sampleGrid = (g: Float32Array, gx: number, gy: number): number => {
+    const fx = gx / STEP;
+    const fy = gy / STEP;
+    const x0 = Math.min(GN - 1, Math.floor(fx));
+    const y0 = Math.min(GN - 1, Math.floor(fy));
+    const x1 = Math.min(GN - 1, x0 + 1);
+    const y1 = Math.min(GN - 1, y0 + 1);
+    const ax = fx - x0;
+    const ay = fy - y0;
+    const v00 = g[y0 * GN + x0] as number;
+    const v10 = g[y0 * GN + x1] as number;
+    const v01 = g[y1 * GN + x0] as number;
+    const v11 = g[y1 * GN + x1] as number;
+    return (v00 * (1 - ax) + v10 * ax) * (1 - ay) + (v01 * (1 - ax) + v11 * ax) * ay;
+  };
+
   for (let y = 0; y < WORLD_TILES; y++) {
     for (let x = 0; x < WORLD_TILES; x++) {
       const i = y * WORLD_TILES + x;
-      const e = fbm(x * 0.012, y * 0.012, seed);
-      const m = fbm(x * 0.021 + 40, y * 0.021 + 40, seed ^ 0x9e3779b9);
-      const heat = fbm(x * 0.0065 + 700, y * 0.0065 + 700, seed ^ 0x5bd1e995);
+      const e = sampleGrid(elevG, x, y);
+      const m = sampleGrid(moistG, x, y);
+      const heat = sampleGrid(heatG, x, y);
       const b = pickBiome(e, m, heat);
       biome[i] = b;
 
@@ -297,6 +376,7 @@ export function generateWorld(seed: number): World {
   const props: Prop[] = [];
   const containers: Container[] = [];
   const pois: Poi[] = [];
+  const buildings: Building[] = [];
   let nextContainerId = 0;
 
   const block = (tx: number, ty: number, on: boolean): void => {
@@ -310,7 +390,13 @@ export function generateWorld(seed: number): World {
     if (BLOCKING[kind]) block(tx, ty, true);
   };
 
-  const addContainer = (kind: ContainerKind, tx: number, ty: number): void => {
+  const addContainer = (
+    kind: ContainerKind,
+    tx: number,
+    ty: number,
+    lootType?: LootType,
+    lootTier?: number,
+  ): void => {
     if (tx < 0 || ty < 0 || tx >= WORLD_TILES || ty >= WORLD_TILES) return;
     const id = nextContainerId++;
     containers.push({
@@ -319,8 +405,10 @@ export function generateWorld(seed: number): World {
       x: tx * TILE + TILE / 2,
       y: ty * TILE + TILE - 1,
       v: Math.floor(hash2(tx, ty, seed + 300) * 3),
-      loot: rollLoot(seed, id, kind),
+      loot: rollLoot(seed, id, kind, lootType, lootTier),
       looted: false,
+      lootType,
+      lootTier,
     });
     block(tx, ty, true);
     if (kind === "car") {
@@ -403,6 +491,162 @@ export function generateWorld(seed: number): World {
     });
   };
 
+  interface BuildingDef {
+    loot: LootType;
+    tier: number;
+    containers: ContainerKind[];
+  }
+
+  const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
+    house: { loot: "house", tier: 1, containers: ["shelf", "fridge", "crate"] },
+    apartment: { loot: "house", tier: 2, containers: ["shelf", "fridge", "locker"] },
+    cabin: { loot: "hunting", tier: 1, containers: ["crate", "shelf"] },
+    shop: { loot: "food", tier: 1, containers: ["shelf", "crate", "safe"] },
+    pharmacy: { loot: "pharmacy", tier: 2, containers: ["shelf", "fridge", "safe"] },
+    clinic: { loot: "medical", tier: 2, containers: ["shelf", "locker", "fridge"] },
+    police: { loot: "police", tier: 3, containers: ["locker", "safe", "crate"] },
+    school: { loot: "school", tier: 1, containers: ["shelf", "locker", "crate"] },
+    church: { loot: "church", tier: 1, containers: ["shelf", "crate"] },
+    cafe: { loot: "cafe", tier: 1, containers: ["fridge", "shelf", "crate"] },
+    diner: { loot: "cafe", tier: 2, containers: ["fridge", "shelf"] },
+    hardware: { loot: "hardware", tier: 1, containers: ["shelf", "crate", "barrel"] },
+    gunShop: { loot: "police", tier: 3, containers: ["locker", "safe", "crate"] },
+    garage: { loot: "garage", tier: 1, containers: ["barrel", "crate", "locker"] },
+    warehouse: { loot: "warehouse", tier: 2, containers: ["crate", "crate", "barrel"] },
+    barn: { loot: "farm", tier: 1, containers: ["crate", "barrel"] },
+    office: { loot: "house", tier: 2, containers: ["shelf", "safe", "locker"] },
+    military: { loot: "military", tier: 4, containers: ["locker", "safe", "crate"] },
+  };
+
+  const TOWN_KINDS: BuildingKind[] = [
+    "house",
+    "house",
+    "house",
+    "apartment",
+    "cabin",
+    "shop",
+    "pharmacy",
+    "clinic",
+    "police",
+    "school",
+    "church",
+    "cafe",
+    "diner",
+    "hardware",
+    "gunShop",
+    "garage",
+    "warehouse",
+    "barn",
+    "office",
+    "military",
+  ];
+
+  const TOWN_SLOTS: Array<{ x: number; y: number; w: number; h: number; side: "north" | "south" }> = [
+    { x: -13, y: -9, w: 6, h: 5, side: "south" },
+    { x: -6, y: -10, w: 7, h: 6, side: "south" },
+    { x: 3, y: -8, w: 6, h: 4, side: "south" },
+    { x: -12, y: 3, w: 6, h: 5, side: "north" },
+    { x: -4, y: 4, w: 7, h: 5, side: "north" },
+    { x: 5, y: 3, w: 6, h: 4, side: "north" },
+  ];
+
+  const createBuilding = (
+    kind: BuildingKind,
+    bx: number,
+    by: number,
+    bw: number,
+    bh: number,
+    side: "north" | "south",
+  ): void => {
+    const def = BUILDING_DEFS[kind];
+    for (let yy = by; yy < by + bh; yy++) {
+      for (let xx = bx; xx < bx + bw; xx++) {
+        const i = yy * WORLD_TILES + xx;
+        const edge = xx === bx || xx === bx + bw - 1 || yy === by || yy === by + bh - 1;
+        if (edge) {
+          tiles[i] = G.Wall;
+          blocked[i] = 1;
+        } else {
+          tiles[i] = G.Wood;
+          blocked[i] = 0;
+        }
+      }
+    }
+    const dx0 = bx + Math.floor(bw / 2) - 1;
+    const doorY = side === "south" ? by + bh - 1 : by;
+    for (const dx of [0, 1]) {
+      const i = doorY * WORLD_TILES + dx0 + dx;
+      tiles[i] = G.Wood;
+      blocked[i] = 0;
+    }
+    const spots: Array<[number, number]> = [
+      [bx + 1, by + 1],
+      [bx + bw - 2, by + 1],
+      [bx + 1, by + bh - 2],
+      [bx + bw - 2, by + bh - 2],
+      [bx + 2, by + bh - 3],
+    ];
+    const usable = spots.filter(([sx, sy]) => !(sy === doorY && (sx === dx0 || sx === dx0 + 1)));
+    const n = Math.min(def.containers.length, 2 + (hash2(bx, by, seed + 507) < 0.5 ? 1 : 0));
+    for (let i = 0; i < n && i < usable.length; i++) {
+      const [sx, sy] = usable[i]!;
+      addContainer(def.containers[i % def.containers.length]!, sx, sy, def.loot, def.tier);
+    }
+    buildings.push({
+      id: buildings.length,
+      kind,
+      x: bx,
+      y: by,
+      w: bw,
+      h: bh,
+      doorX: (dx0 + 1) * TILE,
+      doorY: doorY * TILE + TILE / 2,
+    });
+  };
+
+  const buildTown = (tx: number, ty: number, name: string): void => {
+    const b = biome[ty * WORLD_TILES + tx] as number;
+    for (let dy = -12; dy <= 12; dy++) {
+      for (let dx = -16; dx <= 16; dx++) {
+        const x = tx + dx;
+        const y = ty + dy;
+        if (x < 0 || y < 0 || x >= WORLD_TILES || y >= WORLD_TILES) continue;
+        const i = y * WORLD_TILES + x;
+        if (isWater(tiles[i] as number)) tiles[i] = G.Dirt;
+        else if (tiles[i] !== G.Road) tiles[i] = groundFor(b, x, y, seed);
+        blocked[i] = 0;
+      }
+    }
+    for (let x = tx - 15; x <= tx + 15; x++) {
+      for (const y of [ty - 1, ty]) {
+        const i = y * WORLD_TILES + x;
+        tiles[i] = G.Road;
+        blocked[i] = 0;
+      }
+    }
+    for (const slot of TOWN_SLOTS) {
+      const kind = TOWN_KINDS[Math.floor(hash2(tx + slot.x, ty + slot.y, seed + 601) * TOWN_KINDS.length)]!;
+      createBuilding(kind, tx + slot.x, ty + slot.y, slot.w, slot.h, slot.side);
+    }
+    addContainer("car", tx - 8, ty + 1);
+    addContainer("car", tx + 9, ty);
+    addContainer("barrel", tx - 15, ty - 1);
+    addContainer("crate", tx + 15, ty);
+    addContainer("crate", tx - 2, ty + 2, "generic", 2);
+    addContainer("barrel", tx + 3, ty - 2, "generic", 1);
+
+    pois.push({
+      id: pois.length,
+      kind: "town",
+      name,
+      x: tx * TILE + TILE / 2,
+      y: ty * TILE + TILE / 2,
+      r: POI_RADIUS.town,
+      discovered: false,
+    });
+  };
+
+  const RURAL_POIS = 44;
   const CELL = 64;
   const candidates: Array<{ tx: number; ty: number; order: number }> = [];
   for (let gy = 0; gy * CELL < WORLD_TILES; gy++) {
@@ -420,15 +664,66 @@ export function generateWorld(seed: number): World {
 
   const accepted: Array<{ tx: number; ty: number }> = [];
   for (const cand of candidates) {
-    if (pois.length >= MAX_POIS) break;
+    if (pois.length >= Math.min(MAX_POIS, RURAL_POIS)) break;
     if (Math.hypot(cand.tx - cx, cand.ty - cy) < 24) continue;
     if (accepted.some((a) => Math.hypot(a.tx - cand.tx, a.ty - cand.ty) < 26)) continue;
-    const center = findLand(cand.tx, cand.ty, 14);
+    const center = findLand(cand.tx, cand.ty, 20);
     if (!center) continue;
     accepted.push(center);
     const b = biome[center.ty * WORLD_TILES + center.tx] as number;
     const kind = pickPoiKind(b, hash2(center.tx, center.ty, seed + 404));
     buildPoi(center.tx, center.ty, kind);
+  }
+
+  const TOWN_ANCHORS: Array<[number, number, string]> = [
+    [-250, -210, "Riverside"],
+    [275, -185, "Millbrook"],
+    [-235, 250, "Ashford"],
+    [245, 235, "Greenfield"],
+    [35, -330, "Blackpine"],
+    [-320, 20, "Fairview"],
+  ];
+  let townsPlaced = 0;
+  for (const [dx, dy, name] of TOWN_ANCHORS) {
+    if (townsPlaced >= 5) break;
+    const tx = cx + dx;
+    const ty = cy + dy;
+    if (tx < 40 || ty < 40 || tx >= WORLD_TILES - 40 || ty >= WORLD_TILES - 40) continue;
+    if (pois.some((p) => Math.hypot(p.x / TILE - tx, p.y / TILE - ty) < 42)) continue;
+    const center = findLand(tx, ty, 36);
+    if (!center) continue;
+    let land = 0;
+    let total = 0;
+    for (let y = center.ty - 12; y <= center.ty + 12; y++) {
+      for (let x = center.tx - 16; x <= center.tx + 16; x++) {
+        total++;
+        if (isLand(tiles[y * WORLD_TILES + x] as number)) land++;
+      }
+    }
+    if (land / total < 0.62) continue;
+    buildTown(center.tx, center.ty, name);
+    townsPlaced++;
+  }
+
+  for (let x = 60; x < WORLD_TILES - 60; x += 41) {
+    const ry = roadW(x);
+    const lane = hash2(x, 7, seed + 707) < 0.5 ? -3 : 3;
+    const ty = Math.max(12, Math.min(WORLD_TILES - 13, ry + lane));
+    const i = ty * WORLD_TILES + x;
+    if (!isLand(tiles[i] as number) || tiles[i] === G.Sand) continue;
+    if (Math.hypot(x - cx, ty - cy) < 30) continue;
+    if (pois.some((p) => Math.hypot(p.x / TILE - x, p.y / TILE - ty) < p.r + 2)) continue;
+    addContainer("car", x, ty);
+  }
+  for (let y = 60; y < WORLD_TILES - 60; y += 47) {
+    const rx = roadH(y);
+    const lane = hash2(y, 9, seed + 909) < 0.5 ? -3 : 3;
+    const tx = Math.max(12, Math.min(WORLD_TILES - 13, rx + lane));
+    const i = y * WORLD_TILES + tx;
+    if (!isLand(tiles[i] as number) || tiles[i] === G.Sand) continue;
+    if (Math.hypot(tx - cx, y - cy) < 30) continue;
+    if (pois.some((p) => Math.hypot(p.x / TILE - tx, p.y / TILE - y) < p.r + 2)) continue;
+    addContainer("car", tx, y);
   }
 
   const nearPoi = (x: number, y: number): boolean => {
@@ -509,6 +804,7 @@ export function generateWorld(seed: number): World {
     props,
     containers,
     pois,
+    buildings,
     spawn: { x: cx * TILE + TILE / 2, y: (cy + 2) * TILE + TILE - 1 },
   };
 }

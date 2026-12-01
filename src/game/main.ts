@@ -2,7 +2,7 @@ import { createInput } from "./input";
 import { createAudio } from "./audio";
 import { RENDER_SCALE } from "../render/art";
 import { createRenderer, type Camera } from "../render/renderer";
-import { generateWorld, WORLD_PX, TILE, biomeAt, type World } from "../sim/world";
+import { generateWorld, WORLD_PX, TILE, biomeAt, walkableNear, type World } from "../sim/world";
 import {
   clockString,
   createState,
@@ -21,8 +21,10 @@ import {
   dropItem,
   dropWeapon,
   pickupDrop,
+  CAMPER,
   SIM_DT,
   step,
+  stepCamper,
   type DroppedItem,
   type GameState,
   type LootSource,
@@ -43,6 +45,7 @@ import {
   sleepUntilMorning,
   takeAntibiotics,
   useFood,
+  useMed,
   useWater,
   vitalsSummary,
   warmUp,
@@ -82,6 +85,22 @@ import {
   type WeaponId,
 } from "../sim/weapons";
 import { CONTAINER_NAME, ITEMS, itemName, type ItemKind, type LootStack } from "../sim/loot";
+import { CATEGORY_LABEL, isMeleeItem, isWearable, itemCategory, itemTier } from "../sim/loot";
+import {
+  EQUIP_SLOTS,
+  SLOT_LABEL,
+  armorOf,
+  capacityOf,
+  carriedSize,
+  equipItem,
+  equipKnifeToShoe,
+  meleeBonusOf,
+  shoesAllowKnife,
+  unequipSlot,
+  unequipShoeKnife,
+  warmthOf,
+  type EquipSlot,
+} from "../sim/equipment";
 
 let VIEW_W = 480;
 let VIEW_H = 270;
@@ -178,6 +197,7 @@ const bagStat = document.getElementById("bagstat") as HTMLElement | null;
 const inventoryEl = document.getElementById("inventory");
 const invSummary = document.getElementById("invsummary");
 const invWeapons = document.getElementById("invweapons");
+const invDoll = document.getElementById("invdoll");
 const invSupplies = document.getElementById("invsupplies");
 const invClose = document.getElementById("invclose") as HTMLButtonElement | null;
 const invCloseBtn = document.getElementById("invclosebtn") as HTMLButtonElement | null;
@@ -379,7 +399,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       const v = state.vehicle;
       const near = nearestVehicle(state) ?? (state.driving ? v : null);
       vehEl.hidden = !near;
-      vehEl.textContent = near ? `Truck ${Math.round(near.hp)}hp \u00b7 fuel ${Math.round(near.fuel)}` : "";
+      vehEl.textContent = near ? `Camper ${Math.round(near.hp)}hp \u00b7 fuel ${Math.round(near.fuel)}` : "";
     }
     if (buildOpen) refreshBuildList();
   }
@@ -503,8 +523,16 @@ function start(ctx: CanvasRenderingContext2D): void {
     }
   }
 
-  const EATABLE = new Set(["cannedBeans", "driedMeat", "energyBar", "berries", "cookedMeat"]);
-  const DRINKABLE = new Set(["waterBottle", "soda"]);
+  const EATABLE = new Set([
+    "cannedBeans", "cannedTuna", "cannedCorn", "cannedPeaches", "driedMeat", "energyBar",
+    "proteinBar", "berries", "rawMeat", "cookedMeat", "apple", "chocolate", "cereal",
+    "riceBag", "jerky", "freshVegetables", "dogFood", "militaryRation", "coffee",
+  ]);
+  const DRINKABLE = new Set(["waterBottle", "soda", "energyDrink", "juice", "milk", "waterJug"]);
+  const APPLY_MED = new Set([
+    "painkillers", "vitamins", "antiseptic", "morphine", "adrenaline", "bloodBag",
+    "medkit", "surgicalKit", "splint",
+  ]);
   const KIND_LABEL: Record<ItemKind, string> = {
     food: "Food",
     water: "Water",
@@ -519,8 +547,31 @@ function start(ctx: CanvasRenderingContext2D): void {
   function itemAction(id: string): string | null {
     if (EATABLE.has(id)) return "Eat";
     if (DRINKABLE.has(id)) return "Drink";
-    if (id === "bandage" || id === "antibiotics") return "Use";
+    if (id === "bandage" || id === "antibiotics" || APPLY_MED.has(id)) return "Use";
+    if (isWearable(id)) return "Wear";
+    if (isMeleeItem(id)) return "Equip";
     return null;
+  }
+
+  function wearFromBag(id: string): void {
+    const r = equipItem(state.equipment, state.inventory, id);
+    if (r.ok) {
+      state.notices.push(`Equipped ${itemName(id)}`);
+      afterUse();
+      refreshInventory();
+      save();
+    } else {
+      showToast(r.reason ?? "Cannot equip that");
+    }
+  }
+
+  function stowKnife(): void {
+    if (equipKnifeToShoe(state.equipment, state.inventory, "knife")) {
+      state.notices.push("Knife stowed in boot");
+      afterUse();
+      refreshInventory();
+      save();
+    }
   }
 
   function useInventoryItem(id: string): void {
@@ -528,6 +579,11 @@ function start(ctx: CanvasRenderingContext2D): void {
     else if (DRINKABLE.has(id)) useWater(state, id);
     else if (id === "bandage") useBandage(state);
     else if (id === "antibiotics") takeAntibiotics(state);
+    else if (APPLY_MED.has(id)) useMed(state, id);
+    else if (isWearable(id) || isMeleeItem(id)) {
+      wearFromBag(id);
+      return;
+    }
     afterUse();
     refreshInventory();
   }
@@ -547,6 +603,8 @@ function start(ctx: CanvasRenderingContext2D): void {
   function itemCard(id: string, n: number): HTMLElement {
     const def = ITEMS[id];
     const kind = (def?.kind ?? "material") as ItemKind;
+    const cat = itemCategory(id);
+    const tier = itemTier(id);
     const action = itemAction(id);
     const el = document.createElement("div");
     el.className = "inv-card";
@@ -557,11 +615,16 @@ function start(ctx: CanvasRenderingContext2D): void {
     name.textContent = itemName(id);
     const meta = document.createElement("span");
     meta.className = "inv-meta";
-    meta.textContent = `${KIND_LABEL[kind]} - ${n}`;
+    const capText = def?.capacity ? ` - ${def.capacity} slots` : "";
+    const armorText = def?.armor ? ` - ${Math.round(def.armor * 100)}% armor` : "";
+    meta.textContent = `${CATEGORY_LABEL[cat]} T${tier} - ${n}${capText}${armorText}`;
     main.append(name, meta);
     const actions = document.createElement("span");
     actions.className = "inv-actions";
     if (action) actions.appendChild(invAction(action, "inv-use", () => useInventoryItem(id)));
+    if (id === "knife" && shoesAllowKnife(state.equipment)) {
+      actions.appendChild(invAction("Shoe", "inv-use", () => stowKnife()));
+    }
     actions.appendChild(
       invAction("Drop", "inv-drop", () => {
         if (dropItem(state, id, n)) {
@@ -574,22 +637,25 @@ function start(ctx: CanvasRenderingContext2D): void {
     return el;
   }
 
+  const WEAPON_SLOT_LABEL = ["Primary I", "Primary II", "Sidearm"];
+
   function weaponCard(i: number): HTMLElement {
     const w = state.weapons[i];
+    const slotName = WEAPON_SLOT_LABEL[i] ?? `Gun ${i + 1}`;
     const el = document.createElement("div");
     el.className = `inv-card inv-weapon${w && i === state.slot ? " equipped" : ""}`;
     const main = document.createElement("span");
     main.className = "inv-main";
     const name = document.createElement("span");
     name.className = "inv-name";
-    name.textContent = w ? WEAPONS[w.id].name : "Empty gear slot";
+    name.textContent = w ? WEAPONS[w.id].name : slotName;
     const meta = document.createElement("span");
     meta.className = "inv-meta";
     if (w) {
       const attachments = w.attachments.map((a) => ATTACHMENT_NAME[a]).join(", ") || "no attachments";
       meta.textContent = `${w.mag}/${magCapacity(w)} mag - ${Math.round(w.condition)}% - ${attachments}`;
     } else {
-      meta.textContent = "Find a gun to fill this slot";
+      meta.textContent = `${slotName} - find a gun to fill it`;
     }
     main.append(name, meta);
     const actions = document.createElement("span");
@@ -624,31 +690,114 @@ function start(ctx: CanvasRenderingContext2D): void {
     return el;
   }
 
+  function dollSlot(slot: EquipSlot): HTMLElement {
+    const id = state.equipment[slot];
+    const def = id ? ITEMS[id] : undefined;
+    const el = document.createElement("div");
+    el.className = `doll-slot${id ? " filled" : ""}`;
+    const k = document.createElement("span");
+    k.className = "doll-k";
+    k.textContent = SLOT_LABEL[slot];
+    const main = document.createElement("span");
+    main.className = "inv-main";
+    const name = document.createElement("span");
+    name.className = "inv-name";
+    name.textContent = id ? itemName(id) : "Empty";
+    const meta = document.createElement("span");
+    meta.className = "inv-meta";
+    const parts: string[] = [];
+    if (def?.capacity) parts.push(`${def.capacity} slots`);
+    if (def?.armor) parts.push(`${Math.round(def.armor * 100)}% armor`);
+    if (def?.warmth) parts.push(`${Math.round(def.warmth * 100)}% warm`);
+    if (def?.melee) parts.push(`+${def.melee} melee`);
+    let metaText = parts.join(" - ");
+    if (!metaText) metaText = id ? CATEGORY_LABEL[itemCategory(id)] : slot === "melee" ? "Fists" : "Nothing worn";
+    if (slot === "shoes" && state.equipment.shoeKnife) metaText += ` - knife: ${itemName(state.equipment.shoeKnife)}`;
+    meta.textContent = metaText;
+    main.append(name, meta);
+    const actions = document.createElement("span");
+    actions.className = "doll-actions";
+    if (id) {
+      actions.appendChild(
+        invAction("Off", "inv-drop", () => {
+          if (unequipSlot(state.equipment, state.inventory, slot)) {
+            afterUse();
+            refreshInventory();
+            save();
+          }
+        }),
+      );
+    }
+    if (slot === "shoes" && state.equipment.shoeKnife) {
+      actions.appendChild(
+        invAction("Knife", "inv-drop", () => {
+          if (unequipShoeKnife(state.equipment, state.inventory)) {
+            afterUse();
+            refreshInventory();
+            save();
+          }
+        }),
+      );
+    }
+    el.append(k, main, actions);
+    return el;
+  }
+
+  function refreshDoll(): void {
+    if (!invDoll) return;
+    invDoll.textContent = "";
+    for (const slot of EQUIP_SLOTS) invDoll.appendChild(dollSlot(slot));
+    const cap = capacityOf(state.equipment);
+    const used = carriedSize(state.inventory);
+    const wrap = document.createElement("div");
+    wrap.className = "doll-cap";
+    const top = document.createElement("div");
+    top.className = "cap-top";
+    const load = document.createElement("span");
+    load.textContent = `${used}/${cap} carried`;
+    const bonus = document.createElement("span");
+    bonus.textContent = `${Math.round(armorOf(state.equipment) * 100)}% armor - ${Math.round(warmthOf(state.equipment) * 100)}% warm`;
+    top.append(load, bonus);
+    const bar = document.createElement("div");
+    bar.className = `doll-bar${used > cap ? " over" : ""}`;
+    const fill = document.createElement("i");
+    fill.style.width = `${Math.min(100, cap > 0 ? (used / cap) * 100 : 100).toFixed(1)}%`;
+    bar.appendChild(fill);
+    wrap.append(top, bar);
+    invDoll.appendChild(wrap);
+  }
+
   function refreshInventory(): void {
     if (!invWeapons || !invSupplies || !invSummary) return;
     const guns = state.weapons.filter(Boolean).length;
-    invSummary.textContent = `${itemTotal(state)} carried \u00b7 ${guns}/3 guns`;
+    const cap = capacityOf(state.equipment);
+    const used = carriedSize(state.inventory);
+    invSummary.textContent = `${itemTotal(state)} items - ${used}/${cap} carried - ${Math.round(armorOf(state.equipment) * 100)}% armor - ${guns}/3 guns`;
     invWeapons.textContent = "";
     for (let i = 0; i < 3; i++) invWeapons.appendChild(weaponCard(i));
+    refreshDoll();
 
     invSupplies.textContent = "";
     const items = inventoryList(state);
     if (items.length === 0) {
       const empty = document.createElement("div");
       empty.className = "inv-empty";
-      empty.textContent = "Bag is empty. Search crates, cars and backpacks.";
+      empty.textContent = "Bag is empty. Search crates, shelves, cars and lockers.";
       invSupplies.appendChild(empty);
       return;
     }
-    const groups: Array<{ title: string; kinds: ItemKind[] }> = [
-      { title: "Food & water", kinds: ["food", "water"] },
-      { title: "Medical", kinds: ["med"] },
-      { title: "Ammo", kinds: ["ammo"] },
-      { title: "Tools & materials", kinds: ["material", "tool"] },
-      { title: "Valuables & spares", kinds: ["rare", "weapon"] },
+    const groups: Array<{ title: string; cats: string[] }> = [
+      { title: "Clothing & gear", cats: ["headwear", "top", "vest", "backpack", "pants", "shoes"] },
+      { title: "Melee", cats: ["melee"] },
+      { title: "Guns in bag", cats: ["gun"] },
+      { title: "Food & water", cats: ["food", "water"] },
+      { title: "Medical", cats: ["med"] },
+      { title: "Ammo & attachments", cats: ["ammo", "attachment"] },
+      { title: "Tools & materials", cats: ["tool", "material"] },
+      { title: "Valuables", cats: ["rare"] },
     ];
     for (const group of groups) {
-      const rows = items.filter((x) => group.kinds.includes((ITEMS[x.id]?.kind ?? "material") as ItemKind));
+      const rows = items.filter((x) => group.cats.includes(itemCategory(x.id)));
       if (rows.length === 0) continue;
       const section = document.createElement("div");
       const title = document.createElement("div");
@@ -928,6 +1077,13 @@ function start(ctx: CanvasRenderingContext2D): void {
   }
 
   function lootInfo(source: LootSource): { title: string; sub: string; items: LootStack[] } | null {
+    if (source.type === "camper") {
+      return {
+        title: "Camper Storage",
+        sub: state.camper.stash.length === 0 ? "Empty. Store supplies for the road." : "Tap an item to take it.",
+        items: state.camper.stash,
+      };
+    }
     if (source.type === "container") {
       const c = source.index === undefined ? undefined : world.containers[source.index];
       if (!c) return null;
@@ -1091,6 +1247,12 @@ function start(ctx: CanvasRenderingContext2D): void {
     | { kind: "sleep"; label: string; verb: string }
     | { kind: "gather"; idx: number; label: string; verb: string }
     | { kind: "harvest"; label: string; verb: string }
+    | { kind: "camperEnter"; label: string; verb: string }
+    | { kind: "camperExit"; label: string; verb: string }
+    | { kind: "camperSleep"; label: string; verb: string }
+    | { kind: "camperCook"; label: string; verb: string }
+    | { kind: "camperWater"; label: string; verb: string }
+    | { kind: "camperStorage"; label: string; verb: string }
     | null;
 
   function nearestBody(): number {
@@ -1120,7 +1282,52 @@ function start(ctx: CanvasRenderingContext2D): void {
     return c.looted ? { label: `Open ${name}`, verb: "Open" } : { label: `Search ${name}`, verb: "Search" };
   }
 
+  function nearStation(st: { x: number; y: number }, r = 32): boolean {
+    const dx = state.camper.x - st.x;
+    const dy = state.camper.y - st.y;
+    return dx * dx + dy * dy < r * r;
+  }
+
+  function camperTarget(): Interaction {
+    const st = CAMPER.stations;
+    if (nearStation(st.door, 30)) return { kind: "camperExit", label: "Step outside", verb: "Exit" };
+    if (nearStation(st.bed, 34)) return { kind: "camperSleep", label: "Sleep in the camper", verb: "Sleep" };
+    if (nearStation(st.stove, 32))
+      return { kind: "camperCook", label: (state.inventory.rawMeat ?? 0) > 0 ? "Cook on the stove" : "Warm by the stove", verb: "Use" };
+    if (nearStation(st.water, 32)) return { kind: "camperWater", label: "Drink from the tank", verb: "Drink" };
+    if (nearStation(st.storage, 34)) return { kind: "camperStorage", label: "Open camper storage", verb: "Open" };
+    return null;
+  }
+
+  function enterCamper(): void {
+    if (state.driving || !nearestVehicle(state)) {
+      showToast("No camper nearby");
+      return;
+    }
+    state.camper.inside = true;
+    state.camper.x = 104;
+    state.camper.y = 96;
+    acc = 0;
+    showToast("Inside the camper. Use the bed, stove, tank and storage.");
+    refreshHud();
+    save();
+  }
+
+  function exitCamper(): void {
+    state.camper.inside = false;
+    const v = state.vehicle;
+    if (v) {
+      const spot = walkableNear(world, v.x - 26, v.y + 18);
+      state.player.x = spot.x;
+      state.player.y = spot.y;
+    }
+    acc = 0;
+    refreshHud();
+    save();
+  }
+
   function interactionTarget(): Interaction {
+    if (state.camper.inside) return camperTarget();
     const drop = nearestDrop(state);
     if (drop) {
       return { kind: "drop", id: drop.id, label: `Pick up ${itemName(drop.item)}${drop.n > 1 ? ` x${drop.n}` : ""}`, verb: "Pick up" };
@@ -1137,13 +1344,13 @@ function start(ctx: CanvasRenderingContext2D): void {
       const c = world.containers[idx]!;
       const cd = (c.x - state.player.x) ** 2 + (c.y - state.player.y) ** 2;
       const td = (truck.x - state.player.x) ** 2 + (truck.y - state.player.y) ** 2;
-      if (td < cd) return { kind: "vehicle", label: "Get in driver door", verb: "Drive" };
+      if (td < cd) return { kind: "vehicle", label: "Enter camper", verb: "Enter" };
     }
     if (idx >= 0) {
       const text = containerText(idx);
       return { kind: "container", idx, ...text };
     }
-    if (truck) return { kind: "vehicle", label: "Get in driver door", verb: "Drive" };
+    if (truck) return { kind: "vehicle", label: "Enter camper", verb: "Enter" };
     if (nearDog(state) && state.dog && !state.dog.recruited) {
       return { kind: "dog", label: "Feed the dog", verb: "Feed" };
     }
@@ -1190,7 +1397,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     }
     if (target.kind === "vehicle") {
       if (state.driving) exitVehicle(state);
-      else enterVehicle(state);
+      else enterCamper();
       afterUse();
       return;
     }
@@ -1218,6 +1425,31 @@ function start(ctx: CanvasRenderingContext2D): void {
       if ((state.inventory.rawMeat ?? 0) > 0) cook(state);
       else warmUp(state);
       afterUse();
+      return;
+    }
+    if (target.kind === "camperExit") {
+      exitCamper();
+      return;
+    }
+    if (target.kind === "camperSleep") {
+      sleepUntilMorning(state, true);
+      afterUse();
+      return;
+    }
+    if (target.kind === "camperCook") {
+      if ((state.inventory.rawMeat ?? 0) > 0) cook(state);
+      else warmUp(state);
+      afterUse();
+      return;
+    }
+    if (target.kind === "camperWater") {
+      state.vitals.water = Math.min(100, state.vitals.water + 28);
+      state.notices.push("Drank from the camper tank");
+      afterUse();
+      return;
+    }
+    if (target.kind === "camperStorage") {
+      openLoot({ type: "camper" });
       return;
     }
     if (target.kind === "sleep") {
@@ -1566,15 +1798,20 @@ function start(ctx: CanvasRenderingContext2D): void {
     paintStick(aimStickEl, sticks.aim);
     if (input.consumeBuild()) toggleBuild();
     if (input.consumeVehicle()) {
-      if (state.driving) exitVehicle(state);
-      else enterVehicle(state);
-      refreshHud();
-      save();
+      if (state.camper.inside) showToast("Step outside first");
+      else {
+        if (state.driving) exitVehicle(state);
+        else enterVehicle(state);
+        refreshHud();
+        save();
+      }
     }
     if (input.consumeRefuel()) {
-      refuel(state);
-      refreshHud();
-      save();
+      if (!state.camper.inside) {
+        refuel(state);
+        refreshHud();
+        save();
+      }
     }
     if (input.consumeInteract()) tryInteract();
     if (input.consumeHeal()) tryHeal();
@@ -1582,7 +1819,8 @@ function start(ctx: CanvasRenderingContext2D): void {
     const menuOpen = buildOpen || tradeOpen || inventoryOpen || moreOpen || lootOpen;
     if (menuOpen) acc = 0;
     while (acc >= SIM_DT && steps < 8 && !state.dead && !menuOpen) {
-      step(state, world, inp);
+      if (state.camper.inside) stepCamper(state, inp);
+      else step(state, world, inp);
       acc -= SIM_DT;
       steps++;
       ticks++;
@@ -1624,26 +1862,29 @@ function start(ctx: CanvasRenderingContext2D): void {
       }
     }
 
-    const b = biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE));
-    if (b !== prevBiome) {
-      prevBiome = b;
-      if (!visitedBiomes.has(b)) {
-        visitedBiomes.add(b);
-        showBanner(biomeName(b), "new region");
+    if (!state.camper.inside) {
+      const b = biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE));
+      if (b !== prevBiome) {
+        prevBiome = b;
+        if (!visitedBiomes.has(b)) {
+          visitedBiomes.add(b);
+          showBanner(biomeName(b), "new region");
+        }
       }
-    }
-    for (const p of world.pois) {
-      if (p.discovered && !seenPois.has(p.id)) {
-        seenPois.add(p.id);
-        showToast(`Discovered: ${p.name}`);
+      for (const p of world.pois) {
+        if (p.discovered && !seenPois.has(p.id)) {
+          seenPois.add(p.id);
+          showToast(`Discovered: ${p.name}`);
+        }
       }
+
+      const k = 1 - Math.exp((-10 * elapsedMs) / 1000);
+      cam.x += (desiredX() - cam.x) * k;
+      cam.y += (desiredY() - cam.y) * k;
+      renderer.render(state, world, cam, now / 1000);
+    } else {
+      renderer.renderCamper(state, now / 1000);
     }
-
-    const k = 1 - Math.exp((-10 * elapsedMs) / 1000);
-    cam.x += (desiredX() - cam.x) * k;
-    cam.y += (desiredY() - cam.y) * k;
-
-    renderer.render(state, world, cam, now / 1000);
     updatePrompt();
     refreshHud();
 

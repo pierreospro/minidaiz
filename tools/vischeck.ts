@@ -170,7 +170,19 @@ const tracerDiff = diff(base, aimed);
 state.tracers = [];
 state.aimActive = false;
 
+state.camper.inside = true;
+state.camper.x = 60;
+state.player.dir = 2;
+renderer.renderCamper(state, 3.3);
+const camperA = grab();
+state.camper.x = 150;
+renderer.renderCamper(state, 3.3);
+const camperB = grab();
+const camperDiff = diff(camperA, camperB);
+state.camper.inside = false;
+
 const checks = {
+  camperInteriorVisible: camperDiff.pixels > 200,
   dogVisible: dogDiff.pixels > 60,
   truckVisible: truckDiff.pixels > 250,
   structuresVisible: buildDiff.pixels > 400,
@@ -217,6 +229,7 @@ console.log(
       buildDiff,
       truckDiff,
       dogDiff,
+      camperDiff,
       playerScreen: { x: playerScreenX, y: playerScreenY },
     },
     null,

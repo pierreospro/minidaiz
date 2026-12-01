@@ -1,6 +1,6 @@
 import { buildArt, type Art, type Ctx, type Factory, type Sprite } from "./art";
 import { hash2 } from "../engine/rng";
-import { nightAmount, REACH, type DroppedItem, type GameState, type Structure } from "../sim/sim";
+import { CAMPER, nightAmount, REACH, type DroppedItem, type GameState, type Structure } from "../sim/sim";
 import type { Zombie } from "../sim/combat";
 import { BIOME_INFO, biomeName } from "../sim/biomes";
 import { G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
@@ -46,6 +46,7 @@ export interface Renderer {
   art: Art;
   view: Viewport;
   render(state: GameState, world: World, cam: Camera, elapsed: number): void;
+  renderCamper(state: GameState, elapsed: number): void;
 }
 
 function lowerBound(props: Prop[], y: number): number {
@@ -99,6 +100,9 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         else if (t === G.Road) color = "#565651";
         else if (t === G.Rock) color = "#63656d";
         else if (t === G.Scree) color = "#74777d";
+        else if (t === G.Wood) color = "#8a6a44";
+        else if (t === G.Concrete) color = "#6f6f6a";
+        else if (t === G.Wall) color = "#3b3a37";
         else color = (BIOME_INFO[biomeAt(world, tx, ty)] as { minimap: string }).minimap;
         ctx.fillStyle = color;
         ctx.fillRect(mx, my, 1, 1);
@@ -211,6 +215,11 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       case "backpack":
         return { sprite: art.backpacks[c.v % art.backpacks.length], dx: 10, dy: 19 };
       case "locker":
+        return { sprite: art.lockers[0], dx: 10, dy: 25 };
+      case "shelf":
+        return { sprite: art.crates[c.v % art.crates.length], dx: 9, dy: 16 };
+      case "fridge":
+      case "safe":
         return { sprite: art.lockers[0], dx: 10, dy: 25 };
     }
   }
@@ -431,7 +440,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         if (down !== t) blit(ctx, (art.edge[down] as Sprite[])[3], px, py);
         if (up !== t) blit(ctx, (art.edge[up] as Sprite[])[2], px, py);
 
-        if (t !== G.Water && t !== G.Deep && t !== G.Road) {
+        if (t <= G.Scree && t !== G.Water && t !== G.Deep && t !== G.Road) {
           const info = BIOME_INFO[biomeAt(world, tx, ty)];
           if (info?.tint) {
             ctx.fillStyle = info.tint;
@@ -870,7 +879,102 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     ctx.restore();
   }
 
-  return { art, view, render };
+  function renderCamper(state: GameState, elapsed: number): void {
+    const ctx = target;
+    ctx.imageSmoothingEnabled = true;
+    ctx.fillStyle = "#0b0f0d";
+    ctx.fillRect(0, 0, VW, VH);
+    const cols = 13;
+    const rows = 8;
+    const ox = Math.round((VW - CAMPER.w) / 2);
+    const oy = Math.round((VH - CAMPER.h) / 2);
+
+    for (let ty = 0; ty < rows; ty++) {
+      for (let tx = 0; tx < cols; tx++) {
+        const door = ty === rows - 1 && (tx === 6 || tx === 7);
+        const wall = !door && (tx === 0 || ty === 0 || tx === cols - 1 || ty === rows - 1);
+        const type = wall ? G.Wall : G.Wood;
+        const set = art.ground[type];
+        if (!set) continue;
+        const v = Math.floor(hash2(tx, ty, state.seed + 71) * set.length);
+        blit(ctx, set[Math.min(set.length - 1, v)], ox + tx * TILE, oy + ty * TILE);
+      }
+    }
+
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    const bed = CAMPER.stations.bed;
+    ctx.fillStyle = "rgba(70,52,36,0.9)";
+    ctx.beginPath();
+    ctx.roundRect(bed.x - 22, bed.y - 15, 44, 28, 5);
+    ctx.fill();
+    ctx.fillStyle = "#c9c3b0";
+    ctx.beginPath();
+    ctx.roundRect(bed.x - 18, bed.y - 11, 36, 20, 4);
+    ctx.fill();
+    ctx.fillStyle = "#e6dfcc";
+    ctx.beginPath();
+    ctx.roundRect(bed.x - 16, bed.y - 9, 14, 16, 3);
+    ctx.fill();
+
+    const stove = CAMPER.stations.stove;
+    ctx.fillStyle = "#3c3f42";
+    ctx.beginPath();
+    ctx.roundRect(stove.x - 13, stove.y - 12, 26, 22, 3);
+    ctx.fill();
+    ctx.fillStyle = "#242728";
+    ctx.fillRect(stove.x - 9, stove.y - 8, 18, 14);
+    const glow = 0.5 + Math.sin(elapsed * 3.2) * 0.18;
+    ctx.fillStyle = `rgba(255,150,60,${glow.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(stove.x, stove.y + 1, 6, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#8a9096";
+    ctx.fillRect(stove.x - 12, stove.y - 17, 24, 5);
+
+    const water = CAMPER.stations.water;
+    ctx.fillStyle = "#3d5f6e";
+    ctx.beginPath();
+    ctx.roundRect(water.x - 11, water.y - 18, 22, 32, 5);
+    ctx.fill();
+    ctx.fillStyle = "rgba(150,205,220,0.35)";
+    ctx.beginPath();
+    ctx.roundRect(water.x - 8, water.y - 13, 16, 10, 3);
+    ctx.fill();
+    ctx.fillStyle = "#8a9096";
+    ctx.fillRect(water.x - 5, water.y - 22, 10, 4);
+
+    const storage = CAMPER.stations.storage;
+    ctx.fillStyle = "#5a4226";
+    ctx.beginPath();
+    ctx.roundRect(storage.x - 18, storage.y - 14, 36, 26, 3);
+    ctx.fill();
+    ctx.fillStyle = "#7a5c38";
+    ctx.fillRect(storage.x - 16, storage.y - 12, 32, 10);
+    ctx.fillStyle = "#c9a24e";
+    ctx.fillRect(storage.x - 2, storage.y - 4, 4, 7);
+
+    const door = CAMPER.stations.door;
+    ctx.fillStyle = "rgba(180,200,160,0.18)";
+    ctx.beginPath();
+    ctx.ellipse(door.x, door.y + 6, 20, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(255,214,140,0.12)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, CAMPER.w - 4, CAMPER.h - 4);
+
+    const px = Math.round(state.camper.x);
+    const py = Math.round(state.camper.y);
+    drawShadow(ctx, px, py - 1, 6);
+    const frameIdx = state.player.moving ? Math.floor(state.player.anim) % 4 : 0;
+    const frame = (art.player[state.player.dir] as Sprite[])[frameIdx];
+    blit(ctx, frame, px - 8, py - 21);
+    ctx.restore();
+  }
+
+  return { art, view, render, renderCamper };
 }
 
 export { PROP_H, CONTAINER_H };

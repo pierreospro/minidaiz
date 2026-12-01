@@ -1,4 +1,5 @@
 import { itemName, ITEMS } from "./loot";
+import { warmthOf } from "./equipment";
 import type { World } from "./world";
 import type { GameState } from "./sim";
 
@@ -112,7 +113,8 @@ export function updateVitals(s: GameState, w: World, dt: number): void {
   v.water = Math.max(0, v.water - 6.4 * hours);
 
   const warming = fireNear(s, w) ? 34 : 0;
-  const drain = 1.4 + night * 5.2 + (weather === "rain" ? 4.5 : 0) - warming;
+  const insulation = warmthOf(s.equipment);
+  const drain = (1.4 + night * 5.2 + (weather === "rain" ? 4.5 : 0)) * (1 - insulation * 0.8) - warming;
   v.warmth = Math.max(0, Math.min(WARMTH_MAX, v.warmth - drain * hours));
 
   const sprinting = s.player.speed > 60;
@@ -143,15 +145,32 @@ export function updateVitals(s: GameState, w: World, dt: number): void {
 
 const FOOD_VALUE: Record<string, [number, number]> = {
   berries: [14, 4],
+  apple: [18, 3],
+  dogFood: [18, 0],
   energyBar: [30, 0],
+  chocolate: [26, 0],
+  jerky: [32, 2],
+  proteinBar: [36, 2],
+  cannedTuna: [38, 3],
+  cannedCorn: [40, 3],
+  cannedBeans: [46, 4],
+  cannedPeaches: [42, 3],
+  cereal: [44, 2],
+  freshVegetables: [34, 6],
   driedMeat: [38, 2],
   cookedMeat: [58, 8],
-  cannedBeans: [46, 4],
+  riceBag: [52, 2],
+  coffee: [16, 0],
+  militaryRation: [74, 10],
 };
 
 const WATER_VALUE: Record<string, number> = {
   soda: 34,
+  juice: 38,
+  milk: 36,
+  energyDrink: 40,
   waterBottle: 64,
+  waterJug: 82,
 };
 
 function take(s: GameState, id: string, n = 1): boolean {
@@ -178,7 +197,26 @@ export function useFood(s: GameState, id?: string): boolean {
 }
 
 function bestFood(s: GameState): string | null {
-  const order = ["cookedMeat", "cannedBeans", "driedMeat", "energyBar", "berries"];
+  const order = [
+    "militaryRation",
+    "cookedMeat",
+    "riceBag",
+    "cannedBeans",
+    "cereal",
+    "cannedPeaches",
+    "cannedCorn",
+    "cannedTuna",
+    "driedMeat",
+    "proteinBar",
+    "freshVegetables",
+    "jerky",
+    "energyBar",
+    "chocolate",
+    "apple",
+    "coffee",
+    "berries",
+    "dogFood",
+  ];
   for (const id of order) if ((s.inventory[id] ?? 0) > 0) return id;
   return null;
 }
@@ -235,6 +273,61 @@ export function takeAntibiotics(s: GameState): boolean {
   return true;
 }
 
+export function useMed(s: GameState, id: string): boolean {
+  if (s.dead) return false;
+  if ((s.inventory[id] ?? 0) <= 0) return false;
+  if (!take(s, id)) return false;
+  switch (id) {
+    case "painkillers":
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 16);
+      s.vitals.infection = Math.max(0, s.vitals.infection - 4);
+      s.notices.push("Painkillers dull the ache");
+      return true;
+    case "vitamins":
+      s.vitals.infection = Math.max(0, s.vitals.infection - 12);
+      s.vitals.stamina = Math.min(STAMINA_MAX, s.vitals.stamina + 25);
+      s.notices.push("Vitamins taken");
+      return true;
+    case "antiseptic":
+      s.vitals.bleeding = 0;
+      s.vitals.infection = Math.max(0, s.vitals.infection - 8);
+      s.notices.push("Antiseptic cleaned the wound");
+      return true;
+    case "morphine":
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 40);
+      s.vitals.bleeding = Math.max(0, s.vitals.bleeding - 1);
+      s.notices.push("Morphine eases the pain");
+      return true;
+    case "adrenaline":
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 30);
+      s.vitals.stamina = STAMINA_MAX;
+      s.notices.push("Adrenaline surges");
+      return true;
+    case "bloodBag":
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 55);
+      s.notices.push("Blood bag used");
+      return true;
+    case "medkit":
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 55);
+      s.vitals.bleeding = 0;
+      s.notices.push("Medkit patched you up");
+      return true;
+    case "surgicalKit":
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 80);
+      s.vitals.bleeding = 0;
+      s.vitals.infection = Math.max(0, s.vitals.infection - 25);
+      s.notices.push("Surgical kit applied");
+      return true;
+    case "splint":
+      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 20);
+      s.notices.push("Splint applied");
+      return true;
+    default:
+      s.inventory[id] = (s.inventory[id] ?? 0) + 1;
+      return false;
+  }
+}
+
 export function feedPlayer(s: GameState, id: string, n: number): void {
   if (!ITEMS[id]) return;
   s.inventory[id] = (s.inventory[id] ?? 0) + n;
@@ -271,11 +364,13 @@ export function canSleep(s: GameState): { ok: boolean; reason: string } {
   return { ok: true, reason: "" };
 }
 
-export function sleepUntilMorning(s: GameState): boolean {
-  const check = canSleep(s);
-  if (!check.ok) {
-    s.notices.push(check.reason);
-    return false;
+export function sleepUntilMorning(s: GameState, safe = false): boolean {
+  if (!safe) {
+    const check = canSleep(s);
+    if (!check.ok) {
+      s.notices.push(check.reason);
+      return false;
+    }
   }
   let hours = 0;
   if (s.clock >= 7 * 60) {

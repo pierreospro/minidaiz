@@ -95,7 +95,7 @@ if (api) {
   const rowsAfterTake = doc.querySelectorAll("#lootcontainer .loot-item").length;
   let savedInv = null;
   try {
-    const raw = window.localStorage.getItem("minidaiz.save.v9");
+    const raw = window.localStorage.getItem("minidaiz.save.v10");
     savedInv = raw ? JSON.parse(raw).inventory.length : null;
   } catch {
     savedInv = "blocked";
@@ -202,7 +202,7 @@ if (api) {
   const deathVisible = deathEl ? !deathEl.hidden : null;
   let saveCleared = null;
   try {
-    saveCleared = window.localStorage.getItem("minidaiz.save.v9") === null;
+    saveCleared = window.localStorage.getItem("minidaiz.save.v10") === null;
   } catch {
     saveCleared = "blocked";
   }
@@ -224,7 +224,7 @@ const seedAfter = doc.getElementById("seed")?.textContent ?? "";
 
 let saved = null;
 try {
-  const raw = window.localStorage.getItem("minidaiz.save.v9");
+  const raw = window.localStorage.getItem("minidaiz.save.v10");
   saved = raw ? JSON.parse(raw) : null;
 } catch {
   saved = "blocked";
@@ -239,7 +239,7 @@ if (api) {
   api.useWater();
   api.heal();
   await wait(250);
-  const raw = window.localStorage.getItem("minidaiz.save.v9");
+  const raw = window.localStorage.getItem("minidaiz.save.v10");
   const sv = raw ? JSON.parse(raw) : null;
   survival = {
     food: api.state.vitals.food,
@@ -290,9 +290,18 @@ let baseFlow = null;
 if (api) {
   const before = api.state.inventory.wood ?? 0;
   const props = api.props();
-  const tree = props.find((p) => p.kind === "tree" || p.kind === "pine" || p.kind === "deadTree");
+  const gatherKinds = new Set(["tree", "pine", "deadTree", "log", "rock", "bush"]);
+  const tree = props.find((p) => {
+    if (p.kind !== "tree" && p.kind !== "pine") return false;
+    const px = p.x - 18;
+    const py = p.y;
+    return !props.some(
+      (q) => q !== p && gatherKinds.has(q.kind) && Math.hypot(q.x - px, q.y - py) < 30,
+    );
+  });
   let gathered = false;
   if (tree) {
+    if (api.state.gathered) api.state.gathered[tree.i] = 0;
     api.teleport(tree.x - 18, tree.y);
     gathered = api.gatherNear();
   }
@@ -348,6 +357,25 @@ if (api) {
     };
   } else {
     truck = { hasVehicle: false };
+  }
+}
+
+let camper = null;
+if (api && api.state.camper) {
+  const v = api.state.vehicle;
+  if (v) {
+    api.teleport(v.x - 20, v.y + 10);
+    await wait(220);
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e" }));
+    await wait(300);
+    const inside = api.state.camper.inside;
+    const insidePrompt = doc.getElementById("prompt-label")?.textContent ?? "";
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e" }));
+    await wait(300);
+    const outside = api.state.camper.inside === false;
+    camper = { inside, outside, insidePrompt };
+  } else {
+    camper = { inside: false, outside: false, insidePrompt: "" };
   }
 }
 
@@ -424,6 +452,9 @@ const peopleOk =
   people.questDone === true &&
   people.scope >= 1;
 
+const camperOk =
+  !!camper && camper.inside === true && camper.outside === true;
+
 const truckOk =
   !!truck &&
   truck.hasVehicle === true &&
@@ -431,8 +462,8 @@ const truckOk =
   truck.exited === true &&
   truck.burnedFuel === true &&
   truck.hud.includes("fuel") &&
-  truck.drivePrompt.toLowerCase().includes("driver") &&
-  truck.driveVerb === "Drive";
+  truck.drivePrompt.toLowerCase().includes("camper") &&
+  truck.driveVerb === "Enter";
 
 const baseOk =
   !!baseFlow &&
@@ -478,10 +509,15 @@ if (api) {
   let treeVerb = "";
   let treePromptShown = false;
   if (tree) {
+    if (api.state.gathered) api.state.gathered[tree.i] = 0;
+    const prev = doc.getElementById("prompt-label")?.textContent ?? "";
     api.teleport(tree.x - 20, tree.y);
-    await wait(300);
-    treePrompt = doc.getElementById("prompt-label")?.textContent ?? "";
-    treePromptShown = doc.getElementById("prompt")?.hidden === false;
+    for (let i = 0; i < 30; i++) {
+      await wait(60);
+      treePrompt = doc.getElementById("prompt-label")?.textContent ?? "";
+      treePromptShown = doc.getElementById("prompt")?.hidden === false;
+      if (treePromptShown && treePrompt && treePrompt !== prev) break;
+    }
     treeVerb = doc.getElementById("qactionverb")?.textContent ?? "";
   }
   api.state.inventory.waterBottle = 8;
@@ -605,6 +641,7 @@ const out = {
     campOk &&
     baseOk &&
     truckOk &&
+    camperOk &&
     peopleOk &&
     combatOk &&
     deathOk,
@@ -635,6 +672,8 @@ const out = {
   baseOk,
   truck,
   truckOk,
+  camper,
+  camperOk,
   people,
   peopleOk,
   death,

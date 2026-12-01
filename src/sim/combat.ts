@@ -12,6 +12,7 @@ import {
   weaponRange,
   weaponSpread,
 } from "./weapons";
+import { armorOf, meleeBonusOf } from "./equipment";
 import type { Dir, GameState } from "./sim";
 
 export const PLAYER_MAX_HP = 100;
@@ -299,7 +300,7 @@ function playerMelee(s: GameState, w: World): void {
       if (dot < 0.45) continue;
     }
     hit++;
-    hitZombie(s, w, z, p.dir, MELEE_DAMAGE);
+    hitZombie(s, w, z, p.dir, MELEE_DAMAGE + meleeBonusOf(s.equipment));
   }
 
   addParticles(s, p.x + fx * 20, p.y - 9 + fy * 12, hit > 0 ? 2 : 5, hit > 0 ? "blood" : "dust", s.ticks);
@@ -421,7 +422,8 @@ export function damagePlayer(
 ): boolean {
   const p = s.player;
   if (s.dead || p.iframe > 0) return false;
-  applyDamage(s, amount, bite ? "Killed by the infected" : "Wounds");
+  const reduced = amount * (1 - armorOf(s.equipment));
+  applyDamage(s, reduced, bite ? "Killed by the infected" : "Wounds");
   p.iframe = 0.42;
   p.hurtT = 0.55;
   addParticles(s, (p.x + fromX) / 2, (p.y + fromY) / 2 - 8, 5, "blood", s.ticks ^ 0x2b);

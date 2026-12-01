@@ -58,6 +58,9 @@ const P = {
   metal: "#6d7478",
   metalDark: "#41474b",
   scree: "#767a80",
+  woodFloor: "#7c5f3f",
+  concreteFloor: "#77756f",
+  wallTile: "#5a5650",
 };
 
 function clampByte(n: number): number {
@@ -294,7 +297,7 @@ function drawGround(ctx: Ctx, type: string, seed: number): void {
       break;
     }
     case "scree": {
-      ctx.fillStyle = linear(ctx, 0, 0, 16, 16, [
+      ctx.fillStyle = linear(ctx, 0, 0, 0, 16, [
         [0, lighten(P.scree, 0.07)],
         [1, darken(P.scree, 0.1)],
       ]);
@@ -307,6 +310,69 @@ function drawGround(ctx: Ctx, type: string, seed: number): void {
         ctx.ellipse(x, y, 0.5 + rnd() * 1.2, 0.4 + rnd() * 0.9, rnd() * 3, 0, TAU);
         ctx.fill();
       }
+      break;
+    }
+    case "woodFloor": {
+      ctx.fillStyle = linear(ctx, 0, 0, 0, 16, [
+        [0, lighten(P.woodFloor, 0.05)],
+        [1, darken(P.woodFloor, 0.08)],
+      ]);
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.strokeStyle = rgba("#3f2d1a", 0.4);
+      ctx.lineWidth = 0.8;
+      for (let i = 1; i < 4; i++) {
+        const y = i * 4;
+        ctx.beginPath();
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(16, y + 0.5);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 3; i++) {
+        const x = (i * 7 + 3) % 16;
+        const y = Math.floor(rnd() * 4) * 4;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + 4);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "concreteFloor": {
+      ctx.fillStyle = linear(ctx, 0, 0, 16, 16, [
+        [0, lighten(P.concreteFloor, 0.07)],
+        [1, darken(P.concreteFloor, 0.08)],
+      ]);
+      ctx.fillRect(0, 0, 16, 16);
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = rgba(rnd() < 0.5 ? "#8d8b84" : "#5c5a55", 0.35);
+        ctx.beginPath();
+        ctx.ellipse(rnd() * 16, rnd() * 16, 0.4 + rnd() * 0.9, 0.4 + rnd() * 0.7, 0, 0, TAU);
+        ctx.fill();
+      }
+      ctx.strokeStyle = rgba("#4a4843", 0.3);
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(0, 15.5);
+      ctx.lineTo(16, 15.5);
+      ctx.stroke();
+      break;
+    }
+    case "wallTile": {
+      ctx.fillStyle = linear(ctx, 0, 0, 0, 16, [
+        [0, lighten(P.wallTile, 0.12)],
+        [1, darken(P.wallTile, 0.18)],
+      ]);
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = rgba("#2c2a27", 0.45);
+      for (let row = 0; row < 4; row++) {
+        const y = row * 4;
+        const off = row % 2 === 0 ? 0 : 4;
+        for (let x = -8; x < 16; x += 8) {
+          ctx.fillRect(x + off, y + 3.4, 7, 0.8);
+        }
+      }
+      ctx.fillStyle = rgba("#a09a90", 0.16);
+      ctx.fillRect(0, 0, 16, 1);
       break;
     }
   }
@@ -1730,7 +1796,20 @@ export interface Art {
   itemIconsByKind: Record<ItemKind, Sprite>;
 }
 
-const TYPES = ["grass", "grassDark", "dirt", "sand", "water", "deep", "rock", "road", "scree"];
+const TYPES = [
+  "grass",
+  "grassDark",
+  "dirt",
+  "sand",
+  "water",
+  "deep",
+  "rock",
+  "road",
+  "scree",
+  "woodFloor",
+  "concreteFloor",
+  "wallTile",
+];
 
 export function buildArt(f: Factory): Art {
   const edge: Sprite[][] = TYPES.map((t) => [0, 1, 2, 3].map((side) => makeEdge(f, t, side)));
@@ -1745,6 +1824,9 @@ export function buildArt(f: Factory): Art {
       makeGround(f, "rock", 7),
       makeGround(f, "road", 8),
       makeGround(f, "scree", 9),
+      makeGround(f, "woodFloor", 10),
+      makeGround(f, "concreteFloor", 11),
+      makeGround(f, "wallTile", 12),
     ],
     trees: [makeTrees(f, 0), makeTrees(f, 1), makeTrees(f, 2)],
     pines: [makePine(f, 0), makePine(f, 1), makePine(f, 2)],

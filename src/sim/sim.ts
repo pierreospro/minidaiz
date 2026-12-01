@@ -17,6 +17,7 @@ import {
 } from "./weapons";
 
 import { createVitals, updateVitals, type Vitals } from "./survival";
+import { createEquipment, type Equipment } from "./equipment";
 
 export const SIM_HZ = 30;
 export const SIM_DT = 1 / SIM_HZ;
@@ -51,6 +52,56 @@ export interface Player {
   attackT: number;
   hurtT: number;
   iframe: number;
+}
+
+export interface CamperState {
+  inside: boolean;
+  x: number;
+  y: number;
+  stash: LootStack[];
+}
+
+export const CAMPER = {
+  w: 13 * 16,
+  h: 8 * 16,
+  wall: 16,
+  minX: 16 + 8,
+  maxX: 12 * 16 - 8,
+  minY: 16 + 10,
+  maxY: 7 * 16 - 6,
+  stations: {
+    bed: { x: 40, y: 26 },
+    stove: { x: 101, y: 24 },
+    water: { x: 154, y: 26 },
+    storage: { x: 167, y: 90 },
+    door: { x: 104, y: 108 },
+  },
+} as const;
+
+export function stepCamper(s: GameState, inp: InputState): void {
+  const c = s.camper;
+  if (!c.inside) return;
+  let dx = inp.moveX ?? (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+  let dy = inp.moveY ?? (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
+  let mag = Math.hypot(dx, dy);
+  if (mag > 1) {
+    dx /= mag;
+    dy /= mag;
+    mag = 1;
+  }
+  const moving = mag > 0.04;
+  if (moving) {
+    if (Math.abs(dx) >= Math.abs(dy)) s.player.dir = dx > 0 ? 2 : 3;
+    else s.player.dir = dy > 0 ? 0 : 1;
+  }
+  const speed = inp.sprint ? 92 : 64;
+  s.player.moving = moving;
+  s.player.speed = moving ? speed * mag : 0;
+  s.player.anim += moving ? SIM_DT * (inp.sprint ? 12 : 8) : SIM_DT * 2.4;
+  if (moving) {
+    c.x = Math.min(CAMPER.maxX, Math.max(CAMPER.minX, c.x + dx * speed * SIM_DT));
+    c.y = Math.min(CAMPER.maxY, Math.max(CAMPER.minY, c.y + dy * speed * SIM_DT));
+  }
 }
 
 export interface Tracer {
@@ -104,6 +155,8 @@ export interface GameState {
   questStage: number;
   banditSpawned: Record<number, boolean>;
   deathCause: string;
+  equipment: Equipment;
+  camper: CamperState;
 }
 
 export interface Structure {
@@ -175,6 +228,8 @@ export function createState(world: World): GameState {
     questStage: 0,
     banditSpawned: {},
     deathCause: "",
+    equipment: createEquipment(),
+    camper: { inside: false, x: 104, y: 96, stash: [] },
   };
 }
 
@@ -266,7 +321,7 @@ export function nearestContainer(s: GameState, w: World): number {
 }
 
 export interface LootSource {
-  type: "container" | "body";
+  type: "container" | "body" | "camper";
   index?: number;
   id?: number;
 }
@@ -282,6 +337,7 @@ export function openContainer(s: GameState, w: World, index: number): boolean {
 }
 
 export function lootSourceItems(s: GameState, w: World, source: LootSource): LootStack[] | null {
+  if (source.type === "camper") return s.camper.stash;
   if (source.type === "container") {
     const c = source.index === undefined ? undefined : w.containers[source.index];
     return c ? c.loot : null;

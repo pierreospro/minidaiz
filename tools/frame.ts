@@ -418,6 +418,21 @@ writePng("minidaiz-m8-trader.png", byLabel("Trader at the camp"));
 writePng("minidaiz-m8-bandits.png", byLabel("Bandits at the ruin"));
 writePng("minidaiz-m8-laststand.png", byLabel("Last stand"));
 
+const town = world.pois.find((p) => p.kind === "town");
+if (town) {
+  const c = snap(town.x, town.y, 10 * 60, 1.1);
+  writePng("minidaiz-m8-town.png", c);
+}
+
+state.camper.inside = true;
+state.camper.x = 86;
+state.camper.y = 96;
+state.player.dir = 1;
+state.player.moving = false;
+renderer.renderCamper(state, 1.2);
+writePng("minidaiz-m8-camper.png", copyFrame());
+state.camper.inside = false;
+
 const counts = new Array(BIOME_INFO.length).fill(0) as number[];
 for (const b of world.biome) counts[b] = (counts[b] as number) + 1;
 const total = world.biome.length;
