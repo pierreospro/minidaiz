@@ -1969,6 +1969,10 @@ function start(ctx: CanvasRenderingContext2D): void {
 
     for (const note of drainNotices(state)) {
       showToast(note);
+      if (note.startsWith("Level")) {
+        const parts = note.split(" - ");
+        showBanner(parts[0] ?? note, parts.slice(1).join(" - "));
+      }
       const nowMs = performance.now();
       if (nowMs - lastPickupAt > 90) {
         if (note.startsWith("+") || note.startsWith("Picked up") || note.startsWith("Traded") || note.startsWith("Loaded")) {
