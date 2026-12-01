@@ -95,7 +95,7 @@ if (api) {
   const rowsAfterTake = doc.querySelectorAll("#lootcontainer .loot-item").length;
   let savedInv = null;
   try {
-    const raw = window.localStorage.getItem("minidaiz.save.v10");
+    const raw = window.localStorage.getItem("minidaiz.save.v11");
     savedInv = raw ? JSON.parse(raw).inventory.length : null;
   } catch {
     savedInv = "blocked";
@@ -202,7 +202,7 @@ if (api) {
   const deathVisible = deathEl ? !deathEl.hidden : null;
   let saveCleared = null;
   try {
-    saveCleared = window.localStorage.getItem("minidaiz.save.v10") === null;
+    saveCleared = window.localStorage.getItem("minidaiz.save.v11") === null;
   } catch {
     saveCleared = "blocked";
   }
@@ -224,7 +224,7 @@ const seedAfter = doc.getElementById("seed")?.textContent ?? "";
 
 let saved = null;
 try {
-  const raw = window.localStorage.getItem("minidaiz.save.v10");
+  const raw = window.localStorage.getItem("minidaiz.save.v11");
   saved = raw ? JSON.parse(raw) : null;
 } catch {
   saved = "blocked";
@@ -239,7 +239,7 @@ if (api) {
   api.useWater();
   api.heal();
   await wait(250);
-  const raw = window.localStorage.getItem("minidaiz.save.v10");
+  const raw = window.localStorage.getItem("minidaiz.save.v11");
   const sv = raw ? JSON.parse(raw) : null;
   survival = {
     food: api.state.vitals.food,
@@ -629,6 +629,38 @@ const mobileOk =
   mobilePromptSearch === true &&
   mobileErrors.length === 0;
 
+let mapHelp = null;
+if (api) {
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "p" }));
+  await wait(320);
+  const mapEl = doc.getElementById("map");
+  const mapShown = !!mapEl && mapEl.classList.contains("show");
+  const mapCanvas = doc.getElementById("mapcanvas");
+  let mapDrawn = false;
+  try {
+    const mc = mapCanvas?.getContext("2d");
+    if (mc && mapCanvas) {
+      const d = mc.getImageData(Math.floor(mapCanvas.width / 2), Math.floor(mapCanvas.height / 2), 1, 1).data;
+      mapDrawn = (d[3] ?? 0) > 0;
+    }
+  } catch {
+    mapDrawn = (mapCanvas?.width ?? 0) > 0;
+  }
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  await wait(140);
+  const mapClosed = !!mapEl && !mapEl.classList.contains("show");
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "h" }));
+  await wait(220);
+  const helpEl = doc.getElementById("help");
+  const helpShown = !!helpEl && helpEl.classList.contains("show");
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  await wait(140);
+  const helpClosed = !!helpEl && !helpEl.classList.contains("show");
+  mapHelp = { mapShown, mapDrawn, mapClosed, helpShown, helpClosed };
+}
+const mapHelpOk =
+  !!mapHelp && mapHelp.mapShown && mapHelp.mapDrawn && mapHelp.mapClosed && mapHelp.helpShown && mapHelp.helpClosed;
+
 const out = {
   ok:
     diag.startsWith("running") &&
@@ -644,7 +676,8 @@ const out = {
     camperOk &&
     peopleOk &&
     combatOk &&
-    deathOk,
+    deathOk &&
+    mapHelpOk,
   diag,
   canvas: `${w}x${h}`,
   errors: errors.slice(0, 5),
@@ -680,6 +713,8 @@ const out = {
   deathOk,
   mobile,
   mobileOk,
+  mapHelp,
+  mapHelpOk,
   newRunWorks: seedBefore !== seedAfter && seedAfter.startsWith("seed "),
   savedVersion: saved && saved !== "blocked" ? saved.v : saved,
   savedShape: saved && saved !== "blocked"

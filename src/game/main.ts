@@ -80,11 +80,13 @@ import {
   activeWeapon,
   ammoFor,
   magCapacity,
+  repairWeapon,
   startReload,
   switchWeapon,
   type WeaponId,
 } from "../sim/weapons";
 import { CONTAINER_NAME, ITEMS, itemName, type ItemKind, type LootStack } from "../sim/loot";
+import { PERKS, carryBonus, levelForXp, xpProgress } from "../sim/progression";
 import { CATEGORY_LABEL, isMeleeItem, isWearable, itemCategory, itemTier } from "../sim/loot";
 import {
   EQUIP_SLOTS,
@@ -162,6 +164,8 @@ const bannerSub = document.getElementById("banner-sub");
 const toastEl = document.getElementById("toast");
 const hpFill = document.getElementById("hpfill");
 const hpNum = document.getElementById("hpnum");
+const levelEl = document.getElementById("level");
+const xpFill = document.getElementById("xpfill");
 const foodFill = document.getElementById("foodfill");
 const waterFill = document.getElementById("waterfill");
 const heatFill = document.getElementById("heatfill");
@@ -222,6 +226,16 @@ const moreBuild = document.getElementById("moreBuild") as HTMLButtonElement | nu
 const moreDrive = document.getElementById("moreDrive") as HTMLButtonElement | null;
 const moreSound = document.getElementById("moreSound") as HTMLButtonElement | null;
 const moreInstall = document.getElementById("moreInstall") as HTMLButtonElement | null;
+const moreHelp = document.getElementById("moreHelp") as HTMLButtonElement | null;
+const moreMap = document.getElementById("moreMap") as HTMLButtonElement | null;
+const helpEl = document.getElementById("help");
+const helpsheet = document.getElementById("helpsheet");
+const helpClose = document.getElementById("helpclose") as HTMLButtonElement | null;
+const helpOk = document.getElementById("helpok") as HTMLButtonElement | null;
+const mapEl = document.getElementById("map");
+const mapClose = document.getElementById("mapclose") as HTMLButtonElement | null;
+const mapCanvas = document.getElementById("mapcanvas") as HTMLCanvasElement | null;
+const mapSub = document.getElementById("mapsub");
 
 let errorCount = 0;
 const showDiag = typeof location !== "undefined" && location.search.includes("diag");
@@ -275,6 +289,7 @@ function loadSave(): { seed: number; data: ReturnType<typeof parseSave> } {
 
 function start(ctx: CanvasRenderingContext2D): void {
   const loaded = loadSave();
+  const firstRun = !loaded.data;
   let world: World = generateWorld(loaded.seed);
   let state: GameState = createState(world);
   if (loaded.data) {
@@ -329,6 +344,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   let lastReloading = false;
   let lastHp = state.player.hp;
   let lastPickupAt = 0;
+  let lastFireAt = 0;
 
   let bannerTimer = 0;
   let toastTimer = 0;
@@ -382,6 +398,9 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (stamFill) stamFill.style.width = `${v.stamina.toFixed(1)}%`;
     if (statusLine) statusLine.textContent = vitalsSummary(state).join(" \u00b7 ");
     if (weatherEl) weatherEl.textContent = weatherAt(state.seed, state.day);
+    const prog = xpProgress(state.xp);
+    if (levelEl) levelEl.textContent = `Lv ${prog.level}`;
+    if (xpFill) xpFill.style.width = `${(prog.pct * 100).toFixed(1)}%`;
     const weapon = activeWeapon(state);
     if (wNameEl) wNameEl.textContent = weapon ? WEAPONS[weapon.id].name : "Unarmed";
     if (wAmmoEl) {
@@ -408,6 +427,8 @@ function start(ctx: CanvasRenderingContext2D): void {
   let tradeOpen = false;
   let inventoryOpen = false;
   let moreOpen = false;
+  let helpOpen = false;
+  let mapOpen = false;
   let lootOpen = false;
   let lootSource: LootSource | null = null;
   const iconUrls = new Map<string, string>();
@@ -456,6 +477,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   }
 
   function toggleTrade(open = !tradeOpen): void {
+    if (open) input.reset();
     tradeOpen = open;
     if (tradeOpen && inventoryOpen) toggleInventory(false);
     if (tradeOpen && moreOpen) toggleMore(false);
@@ -504,6 +526,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   }
 
   function toggleBuild(open = !buildOpen): void {
+    if (open) input.reset();
     buildOpen = open;
     if (buildOpen && inventoryOpen) toggleInventory(false);
     if (buildOpen && moreOpen) toggleMore(false);
@@ -670,6 +693,16 @@ function start(ctx: CanvasRenderingContext2D): void {
           }
         }),
       );
+      if (w.condition < 99.5 && (state.inventory.ductTape ?? 0) > 0) {
+        actions.appendChild(
+          invAction("Repair", "inv-use", () => {
+            if (repairWeapon(state, i)) {
+              afterUse();
+              refreshInventory();
+            }
+          }),
+        );
+      }
       actions.appendChild(
         invAction("Drop", "inv-drop", () => {
           if (dropWeapon(state, i)) {
@@ -747,14 +780,15 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (!invDoll) return;
     invDoll.textContent = "";
     for (const slot of EQUIP_SLOTS) invDoll.appendChild(dollSlot(slot));
-    const cap = capacityOf(state.equipment);
+    const level = levelForXp(state.xp);
+    const cap = capacityOf(state.equipment, carryBonus(level));
     const used = carriedSize(state.inventory);
     const wrap = document.createElement("div");
     wrap.className = "doll-cap";
     const top = document.createElement("div");
     top.className = "cap-top";
     const load = document.createElement("span");
-    load.textContent = `${used}/${cap} carried`;
+    load.textContent = `${Math.round(used)}/${cap} carried`;
     const bonus = document.createElement("span");
     bonus.textContent = `${Math.round(armorOf(state.equipment) * 100)}% armor - ${Math.round(warmthOf(state.equipment) * 100)}% warm`;
     top.append(load, bonus);
@@ -763,16 +797,21 @@ function start(ctx: CanvasRenderingContext2D): void {
     const fill = document.createElement("i");
     fill.style.width = `${Math.min(100, cap > 0 ? (used / cap) * 100 : 100).toFixed(1)}%`;
     bar.appendChild(fill);
-    wrap.append(top, bar);
+    const next = PERKS.find((p) => p.level === level + 1);
+    const perkLine = document.createElement("div");
+    perkLine.className = "cap-perk";
+    perkLine.textContent = next ? `Lv ${level} - next: ${next.name} (${next.desc})` : `Lv ${level} - all perks unlocked`;
+    wrap.append(top, bar, perkLine);
     invDoll.appendChild(wrap);
   }
 
   function refreshInventory(): void {
     if (!invWeapons || !invSupplies || !invSummary) return;
     const guns = state.weapons.filter(Boolean).length;
-    const cap = capacityOf(state.equipment);
+    const prog = xpProgress(state.xp);
+    const cap = capacityOf(state.equipment, carryBonus(prog.level));
     const used = carriedSize(state.inventory);
-    invSummary.textContent = `${itemTotal(state)} items - ${used}/${cap} carried - ${Math.round(armorOf(state.equipment) * 100)}% armor - ${guns}/3 guns`;
+    invSummary.textContent = `Lv ${prog.level} - ${Math.round(used)}/${cap} carried - ${Math.round(armorOf(state.equipment) * 100)}% armor - ${guns}/3 guns`;
     invWeapons.textContent = "";
     for (let i = 0; i < 3; i++) invWeapons.appendChild(weaponCard(i));
     refreshDoll();
@@ -813,6 +852,7 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   function toggleInventory(open = !inventoryOpen): void {
     if (open && state.dead) return;
+    if (open) input.reset();
     inventoryOpen = open;
     if (inventoryEl) inventoryEl.classList.toggle("show", inventoryOpen);
     if (inventoryOpen) {
@@ -832,6 +872,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   }
 
   function toggleMore(open = !moreOpen): void {
+    if (open) input.reset();
     moreOpen = open;
     if (moreEl) moreEl.classList.toggle("show", moreOpen);
     if (!moreOpen) return;
@@ -839,6 +880,39 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (tradeOpen) toggleTrade(false);
     if (inventoryOpen) toggleInventory(false);
     if (lootOpen) closeLoot();
+  }
+
+  function toggleHelp(open = !helpOpen): void {
+    if (open) input.reset();
+    helpOpen = open;
+    if (helpEl) helpEl.classList.toggle("show", helpOpen);
+    if (!helpOpen) return;
+    if (mapOpen) toggleMap(false);
+    if (moreOpen) toggleMore(false);
+    if (inventoryOpen) toggleInventory(false);
+    if (lootOpen) closeLoot();
+  }
+
+  function toggleMap(open = !mapOpen): void {
+    if (open) input.reset();
+    mapOpen = open;
+    if (mapEl) mapEl.classList.toggle("show", mapOpen);
+    if (!mapOpen) return;
+    if (helpOpen) toggleHelp(false);
+    if (moreOpen) toggleMore(false);
+    if (inventoryOpen) toggleInventory(false);
+    if (buildOpen) toggleBuild(false);
+    if (tradeOpen) toggleTrade(false);
+    if (lootOpen) closeLoot();
+    if (mapCanvas) {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const size = Math.round(Math.min(620, Math.max(240, window.innerWidth - 56)) * dpr);
+      mapCanvas.width = size;
+      mapCanvas.height = size;
+      renderer.renderMap(mapCanvas, state, world);
+    }
+    const found = world.pois.filter((p) => p.discovered).length;
+    if (mapSub) mapSub.textContent = `${world.pois.length} places - ${found} found. Towns are labelled once discovered.`;
   }
 
   if (quickHeal) {
@@ -936,6 +1010,21 @@ function start(ctx: CanvasRenderingContext2D): void {
       if (sub) sub.textContent = on ? "on" : "off";
     });
   }
+  if (moreHelp) {
+    moreHelp.addEventListener("click", () => {
+      toggleMore(false);
+      toggleHelp(true);
+    });
+  }
+  if (moreMap) {
+    moreMap.addEventListener("click", () => {
+      toggleMore(false);
+      toggleMap(true);
+    });
+  }
+  if (helpClose) helpClose.addEventListener("click", () => toggleHelp(false));
+  if (helpOk) helpOk.addEventListener("click", () => toggleHelp(false));
+  if (mapClose) mapClose.addEventListener("click", () => toggleMap(false));
   interface InstallPrompt extends Event {
     prompt(): Promise<void>;
     userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
@@ -988,12 +1077,28 @@ function start(ctx: CanvasRenderingContext2D): void {
       }
       return;
     }
+    if (e.key === "h" || e.key === "H" || e.key === "?") {
+      if (!e.repeat) {
+        e.preventDefault();
+        toggleHelp();
+      }
+      return;
+    }
+    if (e.key === "p" || e.key === "P") {
+      if (!e.repeat) {
+        e.preventDefault();
+        toggleMap();
+      }
+      return;
+    }
     if (e.key === "Escape") {
       if (lootOpen) closeLoot();
       if (inventoryOpen) toggleInventory(false);
       if (buildOpen) toggleBuild(false);
       if (tradeOpen) toggleTrade(false);
       if (moreOpen) toggleMore(false);
+      if (helpOpen) toggleHelp(false);
+      if (mapOpen) toggleMap(false);
     }
   });
   refreshHud();
@@ -1181,6 +1286,7 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   function openLoot(source: LootSource): void {
     if (state.dead) return;
+    input.reset();
     lootSource = source;
     lootOpen = true;
     if (inventoryOpen) toggleInventory(false);
@@ -1757,7 +1863,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   const desiredY = (): number => Math.min(WORLD_PX - VIEW_H, Math.max(0, state.player.y - VIEW_H / 2));
 
   function updatePrompt(): void {
-    const menu = lootOpen || inventoryOpen || buildOpen || tradeOpen || moreOpen;
+    const menu = lootOpen || inventoryOpen || buildOpen || tradeOpen || moreOpen || helpOpen || mapOpen;
     if (state.dead || menu) {
       if (promptEl) promptEl.hidden = true;
       if (quickAction) quickAction.disabled = true;
@@ -1816,7 +1922,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (input.consumeInteract()) tryInteract();
     if (input.consumeHeal()) tryHeal();
     let steps = 0;
-    const menuOpen = buildOpen || tradeOpen || inventoryOpen || moreOpen || lootOpen;
+    const menuOpen = buildOpen || tradeOpen || inventoryOpen || moreOpen || lootOpen || helpOpen || mapOpen;
     if (menuOpen) acc = 0;
     while (acc >= SIM_DT && steps < 8 && !state.dead && !menuOpen) {
       if (state.camper.inside) stepCamper(state, inp);
@@ -1826,6 +1932,12 @@ function start(ctx: CanvasRenderingContext2D): void {
       ticks++;
     }
     if (steps === 8 || state.dead || menuOpen) acc = 0;
+
+    const nowMs0 = performance.now();
+    if (!state.camper.inside && nowMs0 - lastFireAt > 1500 && fireNear(state, world, 78)) {
+      lastFireAt = nowMs0;
+      audio.play("fire");
+    }
 
     for (const note of drainNotices(state)) {
       showToast(note);
@@ -1837,6 +1949,7 @@ function start(ctx: CanvasRenderingContext2D): void {
         } else if (note.startsWith("Built")) audio.play("build");
         else if (note.startsWith("Downed") || note.startsWith("Spikes")) audio.play("hit");
         else if (note.startsWith("The dog")) audio.play("bark");
+        else if (note.startsWith("Level")) audio.play("levelup");
       }
     }
 
@@ -1858,7 +1971,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       if (deathEl) deathEl.hidden = false;
       if (deathSub) {
         const cause = state.deathCause || "Killed by the infected";
-        deathSub.textContent = `${cause}. Survived ${state.day === 1 ? "1 day" : `${state.day} days`} and downed ${state.kills} infected. Every run starts again from nothing.`;
+        deathSub.textContent = `${cause}. Level ${levelForXp(state.xp)}, survived ${state.day === 1 ? "1 day" : `${state.day} days`}, downed ${state.kills} infected. Every run starts again from nothing.`;
       }
     }
 
@@ -1906,6 +2019,10 @@ function start(ctx: CanvasRenderingContext2D): void {
   }
 
   requestAnimationFrame(frame);
+
+  if (firstRun && !/jsdom/i.test(navigator.userAgent)) {
+    window.setTimeout(() => toggleHelp(true), 900);
+  }
 
   if (boot) {
     requestAnimationFrame(() => {

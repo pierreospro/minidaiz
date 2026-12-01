@@ -135,7 +135,9 @@ export const ITEMS: Record<string, ItemDef> = {
   medal: I("medal", "Medal", "rare", "rare", 3),
 
   pistol: I("pistol", "Makarov", "weapon", "gun", 1, { size: 3 }),
+  smg: I("smg", "MP5", "weapon", "gun", 3, { size: 3 }),
   rifle: I("rifle", "Hunting Rifle", "weapon", "gun", 2, { size: 3 }),
+  carbine: I("carbine", "SKS Carbine", "weapon", "gun", 3, { size: 3 }),
   shotgun: I("shotgun", "Pump Shotgun", "weapon", "gun", 2, { size: 3 }),
 
   scope: I("scope", "Scope", "tool", "attachment", 2),
@@ -282,6 +284,8 @@ const TABLES: Record<ContainerKind, Roll[]> = {
     R("keycard", 1, 1, 1, 4),
     R("pistol", 2, 1, 1),
     R("rifle", 1, 1, 1, 2),
+    R("smg", 1, 1, 1, 3),
+    R("carbine", 1, 1, 1, 3),
     R("scope", 1, 1, 1, 2),
     R("militaryBoots", 1, 1, 1, 3),
   ],
@@ -389,6 +393,7 @@ const TYPE_TABLES: Record<LootType, Roll[]> = {
   ],
   police: [
     R("pistol", 2, 1, 1),
+    R("smg", 1, 1, 1, 3),
     R("pistolAmmo", 4, 8, 16),
     R("policeVest", 2, 1, 1, 2),
     R("motorcycleHelmet", 2, 1, 1, 2),
@@ -399,6 +404,8 @@ const TYPE_TABLES: Record<LootType, Roll[]> = {
   ],
   military: [
     R("rifle", 3, 1, 1, 2),
+    R("carbine", 2, 1, 1, 3),
+    R("smg", 2, 1, 1, 3),
     R("shotgun", 2, 1, 1),
     R("rifleAmmo", 4, 8, 20),
     R("shells", 3, 4, 10),
@@ -469,6 +476,7 @@ const TYPE_TABLES: Record<LootType, Roll[]> = {
   ],
   hunting: [
     R("rifle", 3, 1, 1),
+    R("carbine", 2, 1, 1, 2),
     R("shells", 3, 3, 8),
     R("rifleAmmo", 2, 4, 10),
     R("knife", 3, 1, 1),
@@ -601,8 +609,29 @@ export function itemTier(id: string): number {
   return ITEMS[id]?.tier ?? 1;
 }
 
+export const DEFAULT_SIZE: Record<ItemCategory, number> = {
+  food: 0.4,
+  water: 0.4,
+  med: 0.3,
+  ammo: 0.1,
+  tool: 1,
+  material: 0.4,
+  rare: 1,
+  gun: 3,
+  melee: 2,
+  headwear: 1,
+  top: 1,
+  vest: 1,
+  backpack: 1,
+  pants: 1,
+  shoes: 1,
+  attachment: 1,
+};
+
 export function itemSize(id: string): number {
-  return ITEMS[id]?.size ?? 1;
+  const def = ITEMS[id];
+  if (!def) return 1;
+  return def.size ?? DEFAULT_SIZE[def.category] ?? 1;
 }
 
 export const CATEGORY_LABEL: Record<ItemCategory, string> = {

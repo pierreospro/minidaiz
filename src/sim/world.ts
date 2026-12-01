@@ -96,6 +96,27 @@ export type BuildingKind =
   | "office"
   | "military";
 
+export const BUILDING_NAME: Record<BuildingKind, string> = {
+  house: "House",
+  apartment: "Apartment",
+  cabin: "Cabin",
+  shop: "Shop",
+  pharmacy: "Pharmacy",
+  clinic: "Clinic",
+  police: "Police Station",
+  school: "School",
+  church: "Church",
+  cafe: "Cafe",
+  diner: "Diner",
+  hardware: "Hardware Store",
+  gunShop: "Gun Shop",
+  garage: "Garage",
+  warehouse: "Warehouse",
+  barn: "Barn",
+  office: "Office",
+  military: "Military Post",
+};
+
 export interface Building {
   id: number;
   kind: BuildingKind;

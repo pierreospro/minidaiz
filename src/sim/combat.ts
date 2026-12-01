@@ -13,6 +13,7 @@ import {
   weaponSpread,
 } from "./weapons";
 import { armorOf, meleeBonusOf } from "./equipment";
+import { armorBonus, gainXp, gunMul, levelForXp, meleeMul } from "./progression";
 import type { Dir, GameState } from "./sim";
 
 export const PLAYER_MAX_HP = 100;
@@ -269,6 +270,7 @@ function applyHit(
     z.dead = true;
     z.corpse = CORPSE_LIFE;
     s.kills += 1;
+    gainXp(s, z.kind === "bandit" ? 30 : z.kind === "runner" ? 18 : 12);
     z.loot = dropOnKill(s, z);
     s.notices.push(`Downed ${ZOMBIE_NAME[z.kind].toLowerCase()}${z.loot.length > 0 ? " - loot the body" : ""}`);
     addParticles(s, z.x, z.y - 6, 12, "blood", z.seed ^ 0x77);
@@ -300,7 +302,7 @@ function playerMelee(s: GameState, w: World): void {
       if (dot < 0.45) continue;
     }
     hit++;
-    hitZombie(s, w, z, p.dir, MELEE_DAMAGE + meleeBonusOf(s.equipment));
+    hitZombie(s, w, z, p.dir, (MELEE_DAMAGE + meleeBonusOf(s.equipment)) * meleeMul(levelForXp(s.xp)));
   }
 
   addParticles(s, p.x + fx * 20, p.y - 9 + fy * 12, hit > 0 ? 2 : 5, hit > 0 ? "blood" : "dust", s.ticks);
@@ -343,7 +345,7 @@ function gunshot(s: GameState, w: World): boolean {
   const angle = aimAngle(s);
   const spread = weaponSpread(weapon, p.moving ? 1.7 : 1);
   const range = weaponRange(weapon);
-  const dmg = weaponDamage(weapon);
+  const dmg = weaponDamage(weapon) * gunMul(levelForXp(s.xp));
   const soft: Array<[number, number]> = [];
   for (const prop of w.props) {
     if (prop.kind === "fire" || prop.kind === "bush" || prop.kind === "flower" || prop.kind === "reed") {
@@ -422,7 +424,8 @@ export function damagePlayer(
 ): boolean {
   const p = s.player;
   if (s.dead || p.iframe > 0) return false;
-  const reduced = amount * (1 - armorOf(s.equipment));
+  const armor = Math.min(0.7, armorOf(s.equipment) + armorBonus(levelForXp(s.xp)));
+  const reduced = amount * (1 - armor);
   applyDamage(s, reduced, bite ? "Killed by the infected" : "Wounds");
   p.iframe = 0.42;
   p.hurtT = 0.55;

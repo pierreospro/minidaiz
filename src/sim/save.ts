@@ -2,6 +2,7 @@ import type { GameState, Dir, DroppedItem } from "./sim";
 import { walkableNear, WORLD_PX, type World } from "./world";
 import { ITEMS, type LootStack } from "./loot";
 import { createEquipment, type EquipSlot, type Equipment } from "./equipment";
+import { syncProgression } from "./progression";
 import {
   ATTACHMENT_NAME,
   WEAPONS,
@@ -12,18 +13,19 @@ import {
   type WeaponInstance,
 } from "./weapons";
 
-export const SAVE_KEY = "minidaiz.save.v10";
-export const LEGACY_KEYS = ["minidaiz.save.v9", "minidaiz.save.v8", "minidaiz.save.v7", "minidaiz.save.v6", "minidaiz.save.v5", "minidaiz.save.v4", "minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
-export const SAVE_VERSION = 10;
+export const SAVE_KEY = "minidaiz.save.v11";
+export const LEGACY_KEYS = ["minidaiz.save.v10", "minidaiz.save.v9", "minidaiz.save.v8", "minidaiz.save.v7", "minidaiz.save.v6", "minidaiz.save.v5", "minidaiz.save.v4", "minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
+export const SAVE_VERSION = 11;
 
-export interface SaveV10 {
-  v: 10;
+export interface SaveV11 {
+  v: 11;
   seed: number;
   ticks: number;
   clock: number;
   day: number;
   player: { x: number; y: number; dir: Dir; anim: number; hp: number };
   kills: number;
+  xp: number;
   vitals: { food: number; water: number; warmth: number; stamina: number; bleeding: number; infection: number };
   equipment: Equipment;
   inventory: Array<[string, number]>;
@@ -44,7 +46,7 @@ export interface SaveV10 {
 }
 
 export function serialize(s: GameState, w: World): string {
-  const sv: SaveV10 = {
+  const sv: SaveV11 = {
     v: SAVE_VERSION,
     seed: s.seed,
     ticks: s.ticks,
@@ -52,6 +54,7 @@ export function serialize(s: GameState, w: World): string {
     day: s.day,
     player: { x: s.player.x, y: s.player.y, dir: s.player.dir, anim: s.player.anim, hp: s.player.hp },
     kills: s.kills,
+    xp: s.xp,
     vitals: {
       food: s.vitals.food,
       water: s.vitals.water,
@@ -103,7 +106,7 @@ export function serialize(s: GameState, w: World): string {
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-function readPlayer(p: unknown): SaveV10["player"] | null {
+function readPlayer(p: unknown): SaveV11["player"] | null {
   if (!p || typeof p !== "object") return null;
   const pp = p as Record<string, unknown>;
   if (!finite(pp.x) || !finite(pp.y) || !finite(pp.anim)) return null;
@@ -172,7 +175,7 @@ function readIds(raw: unknown): number[] {
   return out;
 }
 
-function readVitals(raw: unknown): SaveV10["vitals"] {
+function readVitals(raw: unknown): SaveV11["vitals"] {
   const full = { food: 100, water: 100, warmth: 100, stamina: 100, bleeding: 0, infection: 0 };
   if (!raw || typeof raw !== "object") return full;
   const r = raw as Record<string, unknown>;
@@ -187,8 +190,8 @@ function readVitals(raw: unknown): SaveV10["vitals"] {
   };
 }
 
-function readWeapons(raw: unknown): SaveV10["weapons"] {
-  const out: SaveV10["weapons"] = [null, null, null];
+function readWeapons(raw: unknown): SaveV11["weapons"] {
+  const out: SaveV11["weapons"] = [null, null, null];
   if (!Array.isArray(raw)) return [createWeapon("pistol"), null, null];
   for (let i = 0; i < Math.min(out.length, raw.length); i++) {
     const w = raw[i];
@@ -213,7 +216,7 @@ function readWeapons(raw: unknown): SaveV10["weapons"] {
   return out;
 }
 
-function readSlot(raw: unknown, weapons: SaveV10["weapons"]): number {
+function readSlot(raw: unknown, weapons: SaveV11["weapons"]): number {
   const slot = finite(raw) ? Math.floor(raw) : 0;
   if (slot >= 0 && slot < weapons.length && weapons[slot]) return slot;
   const first = weapons.findIndex((w) => w);
@@ -222,9 +225,9 @@ function readSlot(raw: unknown, weapons: SaveV10["weapons"]): number {
 
 const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator"]);
 
-function readStructures(raw: unknown): SaveV10["structures"] {
+function readStructures(raw: unknown): SaveV11["structures"] {
   if (!Array.isArray(raw)) return [];
-  const out: SaveV10["structures"] = [];
+  const out: SaveV11["structures"] = [];
   let nextId = 1;
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
@@ -246,9 +249,9 @@ function readStructures(raw: unknown): SaveV10["structures"] {
   return out;
 }
 
-function readGathered(raw: unknown): SaveV10["gathered"] {
+function readGathered(raw: unknown): SaveV11["gathered"] {
   if (!Array.isArray(raw)) return [];
-  const out: SaveV10["gathered"] = [];
+  const out: SaveV11["gathered"] = [];
   for (const item of raw) {
     if (!Array.isArray(item) || item.length < 2) continue;
     const [i, t] = item;
@@ -257,7 +260,7 @@ function readGathered(raw: unknown): SaveV10["gathered"] {
   return out;
 }
 
-function readVehicle(raw: unknown): SaveV10["vehicle"] {
+function readVehicle(raw: unknown): SaveV11["vehicle"] {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (!finite(r.x) || !finite(r.y)) return null;
@@ -271,7 +274,7 @@ function readVehicle(raw: unknown): SaveV10["vehicle"] {
   };
 }
 
-function readDog(raw: unknown): SaveV10["dog"] {
+function readDog(raw: unknown): SaveV11["dog"] {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (!finite(r.x) || !finite(r.y)) return null;
@@ -303,9 +306,9 @@ function readDrops(raw: unknown): DroppedItem[] {
   return out;
 }
 
-function readContainerLoot(raw: unknown): SaveV10["containers"] {
+function readContainerLoot(raw: unknown): SaveV11["containers"] {
   if (!Array.isArray(raw)) return [];
-  const out: SaveV10["containers"] = [];
+  const out: SaveV11["containers"] = [];
   for (const v of raw) {
     if (!v || typeof v !== "object") continue;
     const r = v as Record<string, unknown>;
@@ -323,7 +326,7 @@ function readContainerLoot(raw: unknown): SaveV10["containers"] {
   return out;
 }
 
-export function parseSave(raw: string | null): SaveV10 | null {
+export function parseSave(raw: string | null): SaveV11 | null {
   if (!raw) return null;
   let data: unknown;
   try {
@@ -348,6 +351,7 @@ export function parseSave(raw: string | null): SaveV10 | null {
       v: SAVE_VERSION,
       ...base,
       kills: 0,
+      xp: 0,
       vitals: readVitals(null),
       equipment: createEquipment(),
       inventory: [],
@@ -371,6 +375,7 @@ export function parseSave(raw: string | null): SaveV10 | null {
       v: SAVE_VERSION,
       ...base,
       kills: finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0,
+      xp: 0,
       vitals: readVitals(null),
       equipment: createEquipment(),
       inventory: readInventory(d.inventory),
@@ -389,12 +394,13 @@ export function parseSave(raw: string | null): SaveV10 | null {
       containers: [],
     };
   }
-  if (d.v !== SAVE_VERSION && d.v !== 9 && d.v !== 8) return null;
+  if (d.v !== SAVE_VERSION && d.v !== 10 && d.v !== 9 && d.v !== 8) return null;
   const kills = finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0;
   return {
     v: SAVE_VERSION,
     ...base,
     kills,
+    xp: finite(d.xp) ? Math.max(0, Math.floor(d.xp)) : 0,
     vitals: readVitals(d.vitals),
     equipment: readEquipment(d.equipment),
     inventory: readInventory(d.inventory),
@@ -430,7 +436,7 @@ function readCamper(c: unknown): { stash: LootStack[] } | undefined {
   return { stash };
 }
 
-export function restore(s: GameState, w: World, sv: SaveV10): void {
+export function restore(s: GameState, w: World, sv: SaveV11): void {
   s.seed = sv.seed;
   s.ticks = sv.ticks;
   s.clock = sv.clock;
@@ -439,6 +445,8 @@ export function restore(s: GameState, w: World, sv: SaveV10): void {
   s.player.y = sv.player.y;
   s.player.dir = sv.player.dir;
   s.player.anim = sv.player.anim;
+  s.xp = sv.xp;
+  syncProgression(s);
   s.player.hp = Math.min(s.player.maxHp, Math.max(1, sv.player.hp));
   s.kills = sv.kills;
   s.dead = false;

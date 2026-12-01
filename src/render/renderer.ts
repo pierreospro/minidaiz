@@ -3,7 +3,7 @@ import { hash2 } from "../engine/rng";
 import { CAMPER, nightAmount, REACH, type DroppedItem, type GameState, type Structure } from "../sim/sim";
 import type { Zombie } from "../sim/combat";
 import { BIOME_INFO, biomeName } from "../sim/biomes";
-import { G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
+import { BUILDING_NAME, G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
 import { weatherAt } from "../sim/survival";
 import { traderPos } from "../sim/people";
 
@@ -47,6 +47,7 @@ export interface Renderer {
   view: Viewport;
   render(state: GameState, world: World, cam: Camera, elapsed: number): void;
   renderCamper(state: GameState, elapsed: number): void;
+  renderMap(canvas: HTMLCanvasElement, state: GameState, world: World): void;
 }
 
 function lowerBound(props: Prop[], y: number): number {
@@ -84,6 +85,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   const light = f(VW, VH);
   let vignette: CanvasGradient | null = null;
   let minimap: { world: World; canvas: HTMLCanvasElement } | null = null;
+  let overview: { world: World; canvas: HTMLCanvasElement } | null = null;
 
   function buildMinimap(world: World): HTMLCanvasElement {
     const N = 88;
@@ -103,6 +105,31 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         else if (t === G.Wood) color = "#8a6a44";
         else if (t === G.Concrete) color = "#6f6f6a";
         else if (t === G.Wall) color = "#3b3a37";
+        else color = (BIOME_INFO[biomeAt(world, tx, ty)] as { minimap: string }).minimap;
+        ctx.fillStyle = color;
+        ctx.fillRect(mx, my, 1, 1);
+      }
+    }
+    return canvas;
+  }
+
+  function buildOverview(world: World): HTMLCanvasElement {
+    const N = 256;
+    const { canvas, ctx } = f(N, N);
+    ctx.imageSmoothingEnabled = false;
+    for (let my = 0; my < N; my++) {
+      for (let mx = 0; mx < N; mx++) {
+        const tx = Math.min(WORLD_TILES - 1, Math.floor((mx / N) * WORLD_TILES));
+        const ty = Math.min(WORLD_TILES - 1, Math.floor((my / N) * WORLD_TILES));
+        const t = tileAt(world, tx, ty);
+        let color: string;
+        if (t === G.Water) color = "#2f5a6d";
+        else if (t === G.Deep) color = "#1f3d4a";
+        else if (t === G.Road) color = "#6a6a62";
+        else if (t === G.Rock) color = "#63656d";
+        else if (t === G.Scree) color = "#74777d";
+        else if (t === G.Wood || t === G.Wall) color = "#7d6040";
+        else if (t === G.Concrete) color = "#6f6f6a";
         else color = (BIOME_INFO[biomeAt(world, tx, ty)] as { minimap: string }).minimap;
         ctx.fillStyle = color;
         ctx.fillRect(mx, my, 1, 1);
@@ -579,6 +606,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       }
     }
     if (!playerDrawn) drawPlayer();
+    drawBuildingLabels(ctx, state, world, cx, cy);
+    drawPoiLabels(ctx, state, world, cx, cy);
 
     for (const t of state.tracers) {
       const a = Math.max(0, Math.min(1, t.life / t.max));
@@ -803,6 +832,50 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     drawMinimap(ctx, state, world, cam, minimap.canvas);
   }
 
+  function drawPoiLabels(ctx: Ctx, state: GameState, world: World, cx: number, cy: number): void {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "600 8.5px -apple-system, BlinkMacSystemFont, sans-serif";
+    for (const poi of world.pois) {
+      if (!poi.discovered || poi.kind === "town") continue;
+      const dx = poi.x - state.player.x;
+      const dy = poi.y - state.player.y;
+      if (dx * dx + dy * dy > 280 * 280) continue;
+      const ox = poi.x - cx;
+      const oy = poi.y - cy;
+      if (ox < -80 || ox > VW + 80 || oy < -30 || oy > VH + 40) continue;
+      const w = ctx.measureText(poi.name).width + 10;
+      ctx.fillStyle = "rgba(13,17,16,0.72)";
+      ctx.beginPath();
+      ctx.roundRect(ox - w / 2, oy - 26, w, 12, 3);
+      ctx.fill();
+      ctx.fillStyle = "#f0c463";
+      ctx.fillText(poi.name, ox, oy - 20);
+    }
+  }
+
+  function drawBuildingLabels(ctx: Ctx, state: GameState, world: World, cx: number, cy: number): void {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "600 8px -apple-system, BlinkMacSystemFont, sans-serif";
+    for (const b of world.buildings) {
+      const dx = b.doorX - state.player.x;
+      const dy = b.doorY - state.player.y;
+      if (dx * dx + dy * dy > 300 * 300) continue;
+      const ox = b.doorX - cx;
+      const oy = b.doorY - cy;
+      if (ox < -70 || ox > VW + 70 || oy < -30 || oy > VH + 40) continue;
+      const name = BUILDING_NAME[b.kind];
+      const w = ctx.measureText(name).width + 9;
+      ctx.fillStyle = "rgba(13,17,16,0.72)";
+      ctx.beginPath();
+      ctx.roundRect(ox - w / 2, oy - 31, w, 11, 3);
+      ctx.fill();
+      ctx.fillStyle = "rgba(246,240,226,0.92)";
+      ctx.fillText(name, ox, oy - 25.5);
+    }
+  }
+
   function drawMinimap(ctx: Ctx, state: GameState, world: World, cam: Camera, canvas: HTMLCanvasElement): void {
     const size = Math.round(Math.min(104, VW * 0.22));
     const x0 = VW - size - 10;
@@ -876,6 +949,92 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     ctx.textBaseline = "top";
     const label = biomeName(biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE))).toUpperCase();
     ctx.fillText(label, x0 + 1, y0 + size + 5);
+    ctx.restore();
+  }
+
+  function renderMap(dest: HTMLCanvasElement, state: GameState, world: World): void {
+    const ctx = dest.getContext("2d");
+    if (!ctx) return;
+    if (!overview || overview.world !== world) overview = { world, canvas: buildOverview(world) };
+    const size = Math.min(dest.width, dest.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, dest.width, dest.height);
+    ctx.drawImage(overview.canvas, 0, 0, size, size);
+
+    ctx.strokeStyle = "rgba(0,0,0,0.35)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "600 11px -apple-system, BlinkMacSystemFont, sans-serif";
+    for (const poi of world.pois) {
+      const mx = (poi.x / WORLD_PX) * size;
+      const my = (poi.y / WORLD_PX) * size;
+      if (poi.discovered) {
+        ctx.fillStyle = "#f0c463";
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(16,20,17,0.85)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        if (poi.kind === "town") {
+          ctx.fillStyle = "rgba(13,17,16,0.8)";
+          const tw = ctx.measureText(poi.name).width + 8;
+          ctx.fillRect(mx - tw / 2, my + 5, tw, 14);
+          ctx.fillStyle = "#f6f0e2";
+          ctx.fillText(poi.name, mx, my + 12);
+        }
+      } else {
+        ctx.fillStyle = "rgba(16,20,17,0.78)";
+        ctx.beginPath();
+        ctx.arc(mx, my, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(240,196,99,0.55)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+
+    const camper = state.vehicle;
+    if (camper) {
+      ctx.fillStyle = "#9fc3c9";
+      const cx = (camper.x / WORLD_PX) * size;
+      const cy = (camper.y / WORLD_PX) * size;
+      ctx.fillRect(cx - 3, cy - 2, 6, 4);
+    }
+
+    const homeX = (world.spawn.x / WORLD_PX) * size;
+    const homeY = (world.spawn.y / WORLD_PX) * size;
+    ctx.strokeStyle = "rgba(180,205,220,0.95)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(homeX - 4, homeY + 3);
+    ctx.lineTo(homeX - 4, homeY - 1);
+    ctx.lineTo(homeX, homeY - 4);
+    ctx.lineTo(homeX + 4, homeY - 1);
+    ctx.lineTo(homeX + 4, homeY + 3);
+    ctx.closePath();
+    ctx.stroke();
+
+    const px = (state.player.x / WORLD_PX) * size;
+    const py = (state.player.y / WORLD_PX) * size;
+    ctx.save();
+    ctx.translate(px, py);
+    const ang = state.player.dir === 2 ? Math.PI / 2 : state.player.dir === 3 ? -Math.PI / 2 : state.player.dir === 1 ? Math.PI : 0;
+    ctx.rotate(ang);
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "rgba(0,0,0,0.7)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.lineTo(4.5, 4);
+    ctx.lineTo(0, 2);
+    ctx.lineTo(-4.5, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -974,7 +1133,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     ctx.restore();
   }
 
-  return { art, view, render, renderCamper };
+  return { art, view, render, renderCamper, renderMap };
 }
 
 export { PROP_H, CONTAINER_H };

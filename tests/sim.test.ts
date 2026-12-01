@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { mulberry32 } from "../src/engine/rng";
 import {
   addItem,
+  affordable,
   clockString,
   createState,
   discoveredCount,
@@ -61,12 +62,14 @@ import {
 import { build, canAfford, gather, gatherableAt, updateStructures } from "../src/sim/base";
 import { enterVehicle, exitVehicle, nearestVehicle, refuel, updateVehicle } from "../src/sim/vehicles";
 import { acceptQuest, claimQuest, recruitDog, trade, updateDog } from "../src/sim/people";
+import { MAX_LEVEL, carryBonus, gainXp, levelForXp, maxHpBonus, meleeMul, xpProgress } from "../src/sim/progression";
 import {
   WEAPONS,
   activeWeapon,
   attachItem,
   createWeapon,
   magCapacity,
+  repairWeapon,
   startReload,
   switchWeapon,
 } from "../src/sim/weapons";
@@ -450,7 +453,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(10);
+    expect(sv!.v).toBe(11);
     expect(sv!.vitals.food).toBe(100);
     expect(sv!.inventory).toEqual([]);
     expect(sv!.looted).toEqual([]);
@@ -474,7 +477,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(10);
+    expect(sv!.v).toBe(11);
     expect(sv!.player.hp).toBe(PLAYER_MAX_HP);
     expect(sv!.kills).toBe(0);
     expect(sv!.inventory).toEqual([["scrap", 2]]);
@@ -1184,10 +1187,11 @@ describe("equipment and item catalog", () => {
     expect(armorOf(s.equipment)).toBeGreaterThan(0.3);
     expect(meleeBonusOf(s.equipment)).toBe(28);
     expect(warmthOf(s.equipment)).toBeGreaterThan(0.3);
-    expect(carriedSize({ scrap: 2, rifle: 1 })).toBe(5);
+    expect(carriedSize({ scrap: 5, bandage: 10, pistolAmmo: 20 })).toBeCloseTo(2 + 3 + 2, 5);
+    expect(carriedSize({ rifle: 1 })).toBe(3);
   });
 
-  it("round-trips equipment through a v10 save", () => {
+  it("round-trips equipment through a v11 save", () => {
     const w = generateWorld(321);
     const s = createState(w);
     s.equipment.backpack = "militaryPack";
@@ -1202,5 +1206,110 @@ describe("equipment and item catalog", () => {
     restore(t, w, sv!);
     expect(t.equipment.backpack).toBe("militaryPack");
     expect(t.equipment.vest).toBe("policeVest");
+  });
+});
+
+describe("progression and carry limits", () => {
+  it("levels up from xp and raises max health", () => {
+    const w = generateWorld(77);
+    const s = createState(w);
+    expect(levelForXp(0)).toBe(1);
+    expect(s.player.maxHp).toBe(PLAYER_MAX_HP);
+    gainXp(s, 60);
+    expect(levelForXp(s.xp)).toBe(2);
+    expect(s.player.maxHp).toBe(PLAYER_MAX_HP + maxHpBonus(2));
+    expect(s.player.hp).toBeGreaterThan(PLAYER_MAX_HP);
+    expect(s.notices.some((n) => n.startsWith("Level 2"))).toBe(true);
+    gainXp(s, 5);
+    expect(levelForXp(s.xp)).toBe(2);
+    expect(xpProgress(s.xp).level).toBe(2);
+    expect(MAX_LEVEL).toBeGreaterThanOrEqual(10);
+    expect(meleeMul(10)).toBeGreaterThan(meleeMul(1));
+    expect(carryBonus(4)).toBeGreaterThan(0);
+  });
+
+  it("saves xp and recomputes level health", () => {
+    const w = generateWorld(78);
+    const s = createState(w);
+    s.xp = 500;
+    const raw = serialize(s, w);
+    const sv = parseSave(raw);
+    expect(sv!.xp).toBe(500);
+    const t = createState(w);
+    restore(t, w, sv!);
+    expect(t.xp).toBe(500);
+    expect(t.player.maxHp).toBe(PLAYER_MAX_HP + maxHpBonus(levelForXp(500)));
+  });
+
+  it("refuses loot when the bag is full and keeps the rest in the container", () => {
+    const w = generateWorld(79);
+    const s = createState(w);
+    let idx = -1;
+    for (let i = 0; i < w.containers.length; i++) {
+      if (w.containers[i]!.loot.length > 0) {
+        idx = i;
+        break;
+      }
+    }
+    expect(idx).toBeGreaterThanOrEqual(0);
+    const c = w.containers[idx]!;
+    s.player.x = c.x;
+    s.player.y = c.y;
+    const id = c.loot[0]!.id;
+    const before = c.loot.find((x) => x.id === id)!.n;
+    expect(openContainer(s, w, idx)).toBe(true);
+    s.inventory = { wood: 42 };
+    const cap = capacityOf(s.equipment, carryBonus(levelForXp(s.xp)));
+    expect(carriedSize(s.inventory)).toBeGreaterThan(cap - 0.3);
+    expect(affordable(s, id, before)).toBe(0);
+    expect(takeLoot(s, w, { type: "container", index: idx }, id)).toBe(false);
+    expect(c.loot.find((x) => x.id === id)!.n).toBe(before);
+  });
+
+  it("takes only what fits and leaves the overflow", () => {
+    const w = generateWorld(80);
+    const s = createState(w);
+    let idx = -1;
+    for (let i = 0; i < w.containers.length; i++) {
+      if (w.containers[i]!.loot.some((x) => x.id === "scrap" && x.n >= 4)) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) return;
+    const c = w.containers[idx]!;
+    s.player.x = c.x;
+    s.player.y = c.y;
+    const stack = c.loot.find((x) => x.id === "scrap")!;
+    const before = stack.n;
+    s.equipment.backpack = "schoolBag";
+    s.inventory = { wood: 41 };
+    const moved = takeAllLoot(s, w, { type: "container", index: idx });
+    expect(moved).toBeGreaterThanOrEqual(0);
+    const left = c.loot.find((x) => x.id === "scrap");
+    expect((left?.n ?? 0) + (s.inventory.scrap ?? 0)).toBe(before);
+  });
+});
+
+describe("weapon care and variety", () => {
+  it("repairs a worn gun with duct tape", () => {
+    const w = generateWorld(81);
+    const s = createState(w);
+    s.weapons[0]!.condition = 30;
+    s.inventory.ductTape = 2;
+    expect(repairWeapon(s, 0)).toBe(true);
+    expect(s.weapons[0]!.condition).toBeCloseTo(70, 5);
+    expect(s.inventory.ductTape).toBe(1);
+    s.weapons[0]!.condition = 100;
+    expect(repairWeapon(s, 0)).toBe(false);
+  });
+
+  it("offers an SMG and carbine with their own stats", () => {
+    expect(WEAPONS.smg.ammo).toBe("pistolAmmo");
+    expect(WEAPONS.carbine.ammo).toBe("rifleAmmo");
+    expect(WEAPONS.smg.mag).toBeGreaterThan(WEAPONS.pistol.mag);
+    expect(WEAPONS.carbine.damage).toBeGreaterThan(WEAPONS.pistol.damage);
+    expect(ITEMS.smg!.category).toBe("gun");
+    expect(ITEMS.carbine!.category).toBe("gun");
   });
 });

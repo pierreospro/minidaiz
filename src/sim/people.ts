@@ -1,6 +1,7 @@
 import { blockedAt, WORLD_PX, type World } from "./world";
 import type { GameState } from "./sim";
 import { spawnZombie } from "./combat";
+import { gainXp } from "./progression";
 
 export interface Dog {
   x: number;
@@ -159,6 +160,7 @@ export function claimQuest(s: GameState): boolean {
   else s.inventory.cloth = have - 3;
   s.inventory.scope = (s.inventory.scope ?? 0) + 1;
   s.questStage = 2;
+  gainXp(s, 100);
   s.notices.push("Quest complete. Scope received.");
   return true;
 }

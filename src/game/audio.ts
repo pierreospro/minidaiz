@@ -1,4 +1,4 @@
-type Sound = "shot" | "reload" | "hit" | "hurt" | "pickup" | "eat" | "build" | "engine" | "bark";
+type Sound = "shot" | "reload" | "hit" | "hurt" | "pickup" | "eat" | "build" | "engine" | "bark" | "levelup" | "fire";
 
 export interface AudioKit {
   play(name: Sound): void;
@@ -88,6 +88,14 @@ export function createAudio(): AudioKit {
           break;
         case "bark":
           blip(430, 0.07, "square", 0.05, -120);
+          break;
+        case "levelup":
+          blip(520, 0.09, "triangle", 0.07, 90);
+          window.setTimeout(() => blip(660, 0.1, "triangle", 0.07, 120), 90);
+          window.setTimeout(() => blip(880, 0.16, "triangle", 0.06, 60), 190);
+          break;
+        case "fire":
+          noise(0.09, 0.03, 1400);
           break;
       }
     },

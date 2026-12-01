@@ -1,5 +1,6 @@
 import { itemName, ITEMS } from "./loot";
 import { warmthOf } from "./equipment";
+import { drainMul, gainXp, levelForXp, staminaRegenMul } from "./progression";
 import type { World } from "./world";
 import type { GameState } from "./sim";
 
@@ -109,8 +110,9 @@ export function updateVitals(s: GameState, w: World, dt: number): void {
   const night = nightNow(s.clock);
   const weather = weatherAt(s.seed, s.day);
 
-  v.food = Math.max(0, v.food - 4.2 * hours);
-  v.water = Math.max(0, v.water - 6.4 * hours);
+  const ration = drainMul(levelForXp(s.xp));
+  v.food = Math.max(0, v.food - 4.2 * hours * ration);
+  v.water = Math.max(0, v.water - 6.4 * hours * ration);
 
   const warming = fireNear(s, w) ? 34 : 0;
   const insulation = warmthOf(s.equipment);
@@ -122,7 +124,7 @@ export function updateVitals(s: GameState, w: World, dt: number): void {
     v.stamina = Math.max(0, v.stamina - 15 * dt);
     v.lastStaminaAt = s.ticks;
   } else if (s.ticks - v.lastStaminaAt > 18) {
-    const regen = s.vitals.infection > 60 ? 5 : 13;
+    const regen = (s.vitals.infection > 60 ? 5 : 13) * staminaRegenMul(levelForXp(s.xp));
     v.stamina = Math.min(STAMINA_MAX, v.stamina + regen * dt);
   }
 
@@ -340,6 +342,7 @@ export function cook(s: GameState): boolean {
   }
   take(s, "rawMeat");
   s.inventory.cookedMeat = (s.inventory.cookedMeat ?? 0) + 1;
+  gainXp(s, 4);
   s.notices.push("Cooked meat");
   return true;
 }

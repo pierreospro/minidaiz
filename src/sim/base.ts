@@ -1,6 +1,7 @@
 import { blockedAt, TILE, WORLD_PX, type Prop, type World } from "./world";
 import type { GameState, Structure } from "./sim";
 import { itemName } from "./loot";
+import { gainXp } from "./progression";
 
 export type BuildKind = "campfire" | "barricade" | "spikes" | "crop";
 
@@ -88,6 +89,7 @@ export function build(s: GameState, w: World, kind: BuildKind): boolean {
     growth: 0,
     done: false,
   });
+  gainXp(s, 8);
   s.notices.push(`Built ${def.name.toLowerCase()}`);
   return true;
 }

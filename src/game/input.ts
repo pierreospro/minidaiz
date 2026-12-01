@@ -30,6 +30,7 @@ export interface InputSource {
   triggerMelee(): void;
   triggerHeal(): void;
   triggerUse(what: "eat" | "drink" | "bandage" | "meds"): void;
+  reset(): void;
 }
 
 interface Stick extends StickState {
@@ -251,6 +252,22 @@ export function createInput(target: HTMLElement): InputSource {
     triggerUse(what): void {
       if (what === "bandage") healQueued = true;
       else useQueued = what;
+    },
+    reset(): void {
+      keys.clear();
+      mouseDown = false;
+      clearStick(move);
+      clearStick(aim);
+      interact = false;
+      attackQueued = false;
+      meleeQueued = false;
+      healQueued = false;
+      useQueued = null;
+      reloadQueued = false;
+      slotQueued = null;
+      buildQueued = false;
+      vehicleQueued = false;
+      refuelQueued = false;
     },
   };
 }

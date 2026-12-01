@@ -17,7 +17,9 @@ import {
 } from "./weapons";
 
 import { createVitals, updateVitals, type Vitals } from "./survival";
-import { createEquipment, type Equipment } from "./equipment";
+import { capacityOf, carriedSize, createEquipment, itemSize, type Equipment } from "./equipment";
+import { carryBonus, gainXp, levelForXp, syncProgression } from "./progression";
+import { itemTier } from "./loot";
 
 export const SIM_HZ = 30;
 export const SIM_DT = 1 / SIM_HZ;
@@ -134,6 +136,7 @@ export interface GameState {
   particles: Particle[];
   notices: string[];
   kills: number;
+  xp: number;
   dead: boolean;
   spawnTimer: number;
   nextZombieId: number;
@@ -207,6 +210,7 @@ export function createState(world: World): GameState {
     particles: [],
     notices: [],
     kills: 0,
+    xp: 0,
     dead: false,
     spawnTimer: 15,
     nextZombieId: 1,
@@ -244,6 +248,8 @@ export function step(s: GameState, w: World, inp: InputState): void {
   if (s.clock >= 24 * 60) {
     s.clock -= 24 * 60;
     s.day += 1;
+    gainXp(s, 40);
+    s.notices.push(`You survived day ${s.day - 1}`);
   }
 
   let dx = inp.moveX ?? (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
@@ -292,7 +298,10 @@ export function step(s: GameState, w: World, inp: InputState): void {
     if (poi.discovered) continue;
     const ddx = poi.x - s.player.x;
     const ddy = poi.y - s.player.y;
-    if (ddx * ddx + ddy * ddy < REVEAL * REVEAL) poi.discovered = true;
+    if (ddx * ddx + ddy * ddy < REVEAL * REVEAL) {
+      poi.discovered = true;
+      gainXp(s, 25);
+    }
   }
 
   updateVitals(s, w, SIM_DT);
@@ -346,14 +355,34 @@ export function lootSourceItems(s: GameState, w: World, source: LootSource): Loo
   return z ? z.loot : null;
 }
 
+export function affordable(s: GameState, id: string, n: number): number {
+  if (isWeaponItem(id) || isAttachmentItem(id)) return n;
+  const free = capacityOf(s.equipment, carryBonus(levelForXp(s.xp))) - carriedSize(s.inventory);
+  const size = itemSize(id);
+  if (size <= 0) return n;
+  return Math.max(0, Math.min(n, Math.floor(free / size + 1e-6)));
+}
+
+function bagFull(s: GameState): void {
+  if (s.notices[s.notices.length - 1] !== "Bag full - drop something or find a bigger pack") {
+    s.notices.push("Bag full - drop something or find a bigger pack");
+  }
+}
+
 export function takeLoot(s: GameState, w: World, source: LootSource, itemId: string): boolean {
   const items = lootSourceItems(s, w, source);
   if (!items) return false;
   const idx = items.findIndex((x) => x.id === itemId);
   if (idx < 0) return false;
   const stack = items[idx]!;
-  items.splice(idx, 1);
-  pickupStack(s, stack.id, stack.n);
+  const take = affordable(s, stack.id, stack.n);
+  if (take <= 0) {
+    bagFull(s);
+    return false;
+  }
+  if (take >= stack.n) items.splice(idx, 1);
+  else stack.n -= take;
+  pickupStack(s, stack.id, take);
   return true;
 }
 
@@ -373,10 +402,18 @@ export function takeAllLoot(s: GameState, w: World, source: LootSource): number 
   const items = lootSourceItems(s, w, source);
   if (!items) return 0;
   let moved = 0;
+  const remaining: LootStack[] = [];
   for (const stack of items.splice(0)) {
-    pickupStack(s, stack.id, stack.n);
-    moved += stack.n;
+    const take = affordable(s, stack.id, stack.n);
+    if (take > 0) {
+      pickupStack(s, stack.id, take);
+      moved += take;
+    }
+    if (take < stack.n) remaining.push({ id: stack.id, n: stack.n - take });
   }
+  for (const stack of remaining) items.push(stack);
+  if (moved === 0) bagFull(s);
+  else if (remaining.length > 0) s.notices.push("Some loot left - bag is full");
   return moved;
 }
 
@@ -462,8 +499,14 @@ export function pickupDrop(s: GameState, id: number): boolean {
   const dx = d.x - s.player.x;
   const dy = d.y - s.player.y;
   if (dx * dx + dy * dy > 34 * 34) return false;
-  s.drops.splice(idx, 1);
-  pickupStack(s, d.item, d.n);
+  const take = affordable(s, d.item, d.n);
+  if (take <= 0) {
+    bagFull(s);
+    return false;
+  }
+  if (take >= d.n) s.drops.splice(idx, 1);
+  else d.n -= take;
+  pickupStack(s, d.item, take);
   return true;
 }
 

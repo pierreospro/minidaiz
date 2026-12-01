@@ -1,6 +1,6 @@
 import type { GameState } from "./sim";
 
-export type WeaponId = "pistol" | "rifle" | "shotgun";
+export type WeaponId = "pistol" | "smg" | "rifle" | "carbine" | "shotgun";
 export type AttachmentId = "scope" | "suppressor" | "extMag";
 
 export interface WeaponDef {
@@ -40,6 +40,20 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     noise: 520,
     kick: 1.6,
   },
+  smg: {
+    id: "smg",
+    name: "MP5",
+    ammo: "pistolAmmo",
+    damage: 17,
+    pellets: 1,
+    spread: 0.12,
+    range: 215,
+    cooldown: 0.11,
+    mag: 25,
+    reload: 1.7,
+    noise: 470,
+    kick: 1.1,
+  },
   rifle: {
     id: "rifle",
     name: "Hunting Rifle",
@@ -53,6 +67,20 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reload: 2,
     noise: 780,
     kick: 3.4,
+  },
+  carbine: {
+    id: "carbine",
+    name: "SKS Carbine",
+    ammo: "rifleAmmo",
+    damage: 44,
+    pellets: 1,
+    spread: 0.055,
+    range: 420,
+    cooldown: 0.32,
+    mag: 10,
+    reload: 1.9,
+    noise: 700,
+    kick: 2.2,
   },
   shotgun: {
     id: "shotgun",
@@ -72,7 +100,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 
 export const WEAPON_ITEM: Record<string, WeaponId> = {
   pistol: "pistol",
+  smg: "smg",
   rifle: "rifle",
+  carbine: "carbine",
   shotgun: "shotgun",
 };
 
@@ -198,4 +228,23 @@ export function updateWeapons(s: GameState, dt: number): void {
 
 export function ammoFor(s: GameState, w: WeaponInstance): number {
   return s.inventory[WEAPONS[w.id].ammo] ?? 0;
+}
+
+export function repairWeapon(s: GameState, index: number, amount = 40): boolean {
+  const w = s.weapons[index];
+  if (!w) return false;
+  if (w.condition >= 99.5) {
+    s.notices.push("Already in good shape");
+    return false;
+  }
+  if ((s.inventory.ductTape ?? 0) <= 0) {
+    s.notices.push("Need duct tape to repair");
+    return false;
+  }
+  const have = s.inventory.ductTape ?? 0;
+  if (have <= 1) delete s.inventory.ductTape;
+  else s.inventory.ductTape = have - 1;
+  w.condition = Math.min(100, w.condition + amount);
+  s.notices.push(`Repaired ${WEAPONS[w.id].name} to ${Math.round(w.condition)}%`);
+  return true;
 }

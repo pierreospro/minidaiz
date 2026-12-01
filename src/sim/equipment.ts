@@ -1,4 +1,4 @@
-import { ITEMS, type ItemCategory } from "./loot";
+import { ITEMS, itemSize as lootItemSize, type ItemCategory } from "./loot";
 
 export type EquipSlot = "head" | "top" | "vest" | "backpack" | "pants" | "shoes" | "melee";
 
@@ -61,8 +61,8 @@ export function slotForCategory(category: ItemCategory): EquipSlot | null {
   }
 }
 
-export function capacityOf(eq: Equipment): number {
-  let cap = POCKET_CAPACITY;
+export function capacityOf(eq: Equipment, bonus = 0): number {
+  let cap = POCKET_CAPACITY + Math.max(0, bonus);
   for (const slot of ["head", "top", "vest", "backpack", "pants", "shoes"] as const) {
     const id = eq[slot];
     if (!id) continue;
@@ -72,7 +72,7 @@ export function capacityOf(eq: Equipment): number {
 }
 
 export function itemSize(id: string): number {
-  return ITEMS[id]?.size ?? 1;
+  return lootItemSize(id);
 }
 
 export function carriedSize(inventory: Record<string, number>): number {

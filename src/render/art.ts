@@ -1474,7 +1474,9 @@ function makeItemIcon(f: Factory, id: string, kind: ItemKind): Sprite {
 
     switch (id) {
       case "pistol":
+      case "smg":
       case "rifle":
+      case "carbine":
       case "shotgun": {
         ctx.fillStyle = dark;
         ctx.fillRect(-9, -2, 17, 4);
