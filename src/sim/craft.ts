@@ -1,3 +1,4 @@
+import { itemName } from "./loot";
 import { gainXp } from "./progression";
 import type { GameState } from "./sim";
 
@@ -40,6 +41,6 @@ export function craft(s: GameState, id: string): boolean {
   const [out, outN] = r.give;
   s.inventory[out] = (s.inventory[out] ?? 0) + outN;
   gainXp(s, r.xp);
-  s.notices.push(`Crafted ${outN}x ${out}`);
+  s.notices.push(`Crafted ${outN}x ${itemName(out)}`);
   return true;
 }

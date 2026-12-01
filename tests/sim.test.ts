@@ -1005,6 +1005,25 @@ describe("base building", () => {
     expect(gather(s, w, idx)).toBe(true);
   });
 
+  it("refuses to gather when the bag is full", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    let idx = -1;
+    for (let i = 0; i < w.props.length; i++) {
+      const p = w.props[i]!;
+      if (p.kind === "tree") {
+        idx = i;
+        s.player.x = p.x - 20;
+        s.player.y = p.y;
+        break;
+      }
+    }
+    s.inventory.water = 60;
+    expect(gather(s, w, idx)).toBe(false);
+    expect(s.gathered[idx]).toBeUndefined();
+  });
+
   it("spikes bleed infected that stand on them", () => {
     const w = generateWorld(2024);
     const s = createState(w);

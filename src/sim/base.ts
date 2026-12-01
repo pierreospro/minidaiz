@@ -1,7 +1,8 @@
 import { blockedAt, nearbyPropIndices, TILE, WORLD_PX, type Prop, type World } from "./world";
 import type { GameState, Structure } from "./sim";
 import { itemName } from "./loot";
-import { gainXp } from "./progression";
+import { carryBonus, gainXp, levelForXp } from "./progression";
+import { capacityOf, carriedSize, itemSize } from "./equipment";
 
 export type BuildKind = "campfire" | "barricade" | "spikes" | "crop";
 
@@ -137,7 +138,14 @@ export function gather(s: GameState, w: World, index: number): boolean {
   const dy = prop!.y - s.player.y;
   if (dx * dx + dy * dy > 44 * 44) return false;
   const amount = def.min + Math.floor(hash2ish(s.ticks, index, s.seed) * (def.max - def.min + 1));
-  s.inventory[def.id] = (s.inventory[def.id] ?? 0) + amount;
+  const size = itemSize(def.id);
+  const room = capacityOf(s.equipment, carryBonus(levelForXp(s.xp))) - carriedSize(s.inventory);
+  const fits = size <= 0 ? amount : Math.min(amount, Math.floor(room / size));
+  if (fits <= 0) {
+    s.notices.push("Bag is full");
+    return false;
+  }
+  s.inventory[def.id] = (s.inventory[def.id] ?? 0) + fits;
   s.gathered[index] = s.ticks + 1800;
   s.notices.push(`+${amount} ${itemName(def.id).toLowerCase()}`);
   return true;
