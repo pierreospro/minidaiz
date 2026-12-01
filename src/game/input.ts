@@ -1,7 +1,23 @@
 import { emptyInput, type InputState } from "../sim/sim";
 
+export interface StickState {
+  active: boolean;
+  ox: number;
+  oy: number;
+  dx: number;
+  dy: number;
+  dist: number;
+}
+
+export interface AimInput {
+  x: number;
+  y: number;
+}
+
 export interface InputSource {
   read(): InputState;
+  readAim(): AimInput | null;
+  sticks(): { move: StickState; aim: StickState };
   consumeInteract(): boolean;
   consumeHeal(): boolean;
   consumeUse(): "eat" | "drink" | "bandage" | "meds" | null;
@@ -16,6 +32,12 @@ export interface InputSource {
   triggerUse(what: "eat" | "drink" | "bandage" | "meds"): void;
 }
 
+interface Stick extends StickState {
+  id: number;
+}
+
+const freshStick = (): Stick => ({ active: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0, dist: 0 });
+
 export function createInput(target: HTMLElement): InputSource {
   const keys = new Set<string>();
   let interact = false;
@@ -28,7 +50,9 @@ export function createInput(target: HTMLElement): InputSource {
   let buildQueued = false;
   let vehicleQueued = false;
   let refuelQueued = false;
-  const touch = { active: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0, dist: 0 };
+  let mouseDown = false;
+  const move = freshStick();
+  const aim = freshStick();
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
@@ -52,9 +76,18 @@ export function createInput(target: HTMLElement): InputSource {
   const onKeyUp = (e: KeyboardEvent): void => {
     keys.delete(e.key.toLowerCase());
   };
+  const clearStick = (s: Stick): void => {
+    s.active = false;
+    s.id = -1;
+    s.dx = 0;
+    s.dy = 0;
+    s.dist = 0;
+  };
   const onBlur = (): void => {
     keys.clear();
-    touch.active = false;
+    mouseDown = false;
+    clearStick(move);
+    clearStick(aim);
   };
 
   window.addEventListener("keydown", onKeyDown, { passive: false });
@@ -62,36 +95,60 @@ export function createInput(target: HTMLElement): InputSource {
   window.addEventListener("blur", onBlur);
 
   const onDown = (e: PointerEvent): void => {
-    if (touch.active) return;
-    touch.active = true;
-    touch.id = e.pointerId;
-    touch.ox = e.clientX;
-    touch.oy = e.clientY;
-    touch.dx = 0;
-    touch.dy = 0;
-    touch.dist = 0;
+    if (e.pointerType === "mouse") {
+      mouseDown = true;
+      return;
+    }
+    const rect = target.getBoundingClientRect();
+    const s = e.clientX - rect.left < rect.width / 2 ? move : aim;
+    if (s.active) return;
+    s.active = true;
+    s.id = e.pointerId;
+    s.ox = e.clientX;
+    s.oy = e.clientY;
+    s.dx = 0;
+    s.dy = 0;
+    s.dist = 0;
     target.setPointerCapture(e.pointerId);
   };
   const onMove = (e: PointerEvent): void => {
-    if (!touch.active || e.pointerId !== touch.id) return;
-    const dx = e.clientX - touch.ox;
-    const dy = e.clientY - touch.oy;
+    const s = e.pointerId === move.id ? move : e.pointerId === aim.id ? aim : null;
+    if (!s || !s.active) return;
+    const dx = e.clientX - s.ox;
+    const dy = e.clientY - s.oy;
     const d = Math.hypot(dx, dy);
     if (d > 14) {
-      touch.ox = e.clientX - (dx / d) * 14;
-      touch.oy = e.clientY - (dy / d) * 14;
+      s.ox = e.clientX - (dx / d) * 14;
+      s.oy = e.clientY - (dy / d) * 14;
     }
-    touch.dx = e.clientX - touch.ox;
-    touch.dy = e.clientY - touch.oy;
-    touch.dist = Math.hypot(touch.dx, touch.dy);
+    s.dx = e.clientX - s.ox;
+    s.dy = e.clientY - s.oy;
+    s.dist = Math.hypot(s.dx, s.dy);
   };
   const onUp = (e: PointerEvent): void => {
-    if (e.pointerId !== touch.id) return;
-    if (touch.active && touch.dist <= 10) attackQueued = true;
-    touch.active = false;
-    touch.dist = 0;
-    touch.dx = 0;
-    touch.dy = 0;
+    if (e.pointerType === "mouse") {
+      if (mouseDown) attackQueued = true;
+      mouseDown = false;
+      return;
+    }
+    const s = e.pointerId === move.id ? move : e.pointerId === aim.id ? aim : null;
+    if (!s) return;
+    if (s === aim && s.active && s.dist <= 10) attackQueued = true;
+    clearStick(s);
+    try {
+      target.releasePointerCapture(e.pointerId);
+    } catch {
+      /* already released */
+    }
+  };
+  const onCancel = (e: PointerEvent): void => {
+    if (e.pointerType === "mouse") {
+      mouseDown = false;
+      return;
+    }
+    const s = e.pointerId === move.id ? move : e.pointerId === aim.id ? aim : null;
+    if (!s) return;
+    clearStick(s);
     try {
       target.releasePointerCapture(e.pointerId);
     } catch {
@@ -102,7 +159,7 @@ export function createInput(target: HTMLElement): InputSource {
   target.addEventListener("pointerdown", onDown);
   target.addEventListener("pointermove", onMove);
   target.addEventListener("pointerup", onUp);
-  target.addEventListener("pointercancel", onUp);
+  target.addEventListener("pointercancel", onCancel);
 
   return {
     read(): InputState {
@@ -122,14 +179,22 @@ export function createInput(target: HTMLElement): InputSource {
         inp.attack = true;
         attackQueued = false;
       }
-      if (touch.active && touch.dist > 12) {
-        if (touch.dx > 12) inp.right = true;
-        if (touch.dx < -12) inp.left = true;
-        if (touch.dy > 12) inp.down = true;
-        if (touch.dy < -12) inp.up = true;
-        if (touch.dist > 78) inp.sprint = true;
+      if (move.active && move.dist > 12) {
+        if (move.dx > 12) inp.right = true;
+        if (move.dx < -12) inp.left = true;
+        if (move.dy > 12) inp.down = true;
+        if (move.dy < -12) inp.up = true;
+        if (move.dist > 78) inp.sprint = true;
       }
+      if (aim.active && aim.dist > 14) inp.attack = true;
       return inp;
+    },
+    readAim(): AimInput | null {
+      if (!aim.active || aim.dist < 10) return null;
+      return { x: aim.dx / aim.dist, y: aim.dy / aim.dist };
+    },
+    sticks(): { move: StickState; aim: StickState } {
+      return { move, aim };
     },
     consumeInteract(): boolean {
       if (!interact) return false;

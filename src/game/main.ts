@@ -70,8 +70,25 @@ import {
 } from "../sim/weapons";
 import { CONTAINER_NAME, ITEMS, itemName, type ItemKind, type LootStack } from "../sim/loot";
 
-const VIEW_W = 480;
-const VIEW_H = 270;
+let VIEW_W = 480;
+let VIEW_H = 270;
+
+function mobileViewport(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+}
+
+function viewForViewport(): { w: number; h: number } {
+  if (!mobileViewport()) return { w: 480, h: 270 };
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  const short = Math.min(420, Math.max(270, Math.min(width, height) / 1.45));
+  if (width >= height) return { w: Math.round(short * (width / height)), h: Math.round(short) };
+  return { w: Math.round(short), h: Math.round(short * (height / width)) };
+}
+
+const initialView = viewForViewport();
+VIEW_W = initialView.w;
+VIEW_H = initialView.h;
 
 function domFactory(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement("canvas");
@@ -144,6 +161,24 @@ const invSupplies = document.getElementById("invsupplies");
 const invClose = document.getElementById("invclose") as HTMLButtonElement | null;
 const invCloseBtn = document.getElementById("invclosebtn") as HTMLButtonElement | null;
 const invNewRun = document.getElementById("invnewrun") as HTMLButtonElement | null;
+const moveStickEl = document.getElementById("movestick");
+const aimStickEl = document.getElementById("aimstick");
+const quickHeal = document.getElementById("qheal") as HTMLButtonElement | null;
+const quickReload = document.getElementById("qreload") as HTMLButtonElement | null;
+const quickMelee = document.getElementById("qmelee") as HTMLButtonElement | null;
+const quickBag = document.getElementById("qbag") as HTMLButtonElement | null;
+const quickMore = document.getElementById("qmore") as HTMLButtonElement | null;
+const qHealCount = document.getElementById("qhealcount");
+const qBagCount = document.getElementById("qbagcount");
+const moreEl = document.getElementById("more");
+const moreClose = document.getElementById("moreclose") as HTMLButtonElement | null;
+const moreEat = document.getElementById("moreEat") as HTMLButtonElement | null;
+const moreDrink = document.getElementById("moreDrink") as HTMLButtonElement | null;
+const moreMeds = document.getElementById("moreMeds") as HTMLButtonElement | null;
+const moreBuild = document.getElementById("moreBuild") as HTMLButtonElement | null;
+const moreDrive = document.getElementById("moreDrive") as HTMLButtonElement | null;
+const moreSound = document.getElementById("moreSound") as HTMLButtonElement | null;
+const moreInstall = document.getElementById("moreInstall") as HTMLButtonElement | null;
 
 let errorCount = 0;
 const showDiag = typeof location !== "undefined" && location.search.includes("diag");
@@ -203,13 +238,36 @@ function start(ctx: CanvasRenderingContext2D): void {
     restore(state, world, loaded.data);
   }
 
-  const renderer = createRenderer(domFactory, ctx, { w: VIEW_W, h: VIEW_H });
+  let renderer = createRenderer(domFactory, ctx, { w: VIEW_W, h: VIEW_H });
   const input = createInput(canvas as HTMLCanvasElement);
 
   const cam: Camera = {
     x: Math.min(WORLD_PX - VIEW_W, Math.max(0, state.player.x - VIEW_W / 2)),
     y: Math.min(WORLD_PX - VIEW_H, Math.max(0, state.player.y - VIEW_H / 2)),
   };
+
+  let resizeRaf = 0;
+  const resizeView = (): void => {
+    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      if (!canvas) return;
+      const next = viewForViewport();
+      if (next.w === VIEW_W && next.h === VIEW_H) return;
+      VIEW_W = next.w;
+      VIEW_H = next.h;
+      canvas.width = VIEW_W * RENDER_SCALE;
+      canvas.height = VIEW_H * RENDER_SCALE;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.scale(RENDER_SCALE, RENDER_SCALE);
+      ctx.imageSmoothingEnabled = true;
+      renderer = createRenderer(domFactory, ctx, { w: VIEW_W, h: VIEW_H });
+      cam.x = Math.min(WORLD_PX - VIEW_W, Math.max(0, state.player.x - VIEW_W / 2));
+      cam.y = Math.min(WORLD_PX - VIEW_H, Math.max(0, state.player.y - VIEW_H / 2));
+    });
+  };
+  window.addEventListener("resize", resizeView);
+  window.addEventListener("orientationchange", resizeView);
 
   let acc = 0;
   let last = performance.now();
@@ -264,6 +322,8 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (coordsEl) coordsEl.textContent = `${Math.round(state.player.x / TILE)}, ${Math.round(state.player.y / TILE)}`;
     if (seedEl) seedEl.textContent = `seed ${state.seed}`;
     if (invEl) invEl.textContent = `${itemTotal(state)}`;
+    if (qBagCount) qBagCount.textContent = `${itemTotal(state)}`;
+    if (qHealCount) qHealCount.textContent = `${state.inventory.bandage ?? 0}`;
     if (poiEl) poiEl.textContent = `${discoveredCount(world)}/${world.pois.length}`;
     if (killsEl) killsEl.textContent = `${state.kills}`;
     if (hpFill) {
@@ -304,6 +364,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   let buildOpen = false;
   let tradeOpen = false;
   let inventoryOpen = false;
+  let moreOpen = false;
 
   function refreshTradeList(): void {
     if (!tradeListEl) return;
@@ -351,6 +412,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   function toggleTrade(open = !tradeOpen): void {
     tradeOpen = open;
     if (tradeOpen && inventoryOpen) toggleInventory(false);
+    if (tradeOpen && moreOpen) toggleMore(false);
     if (!tradeEl) return;
     tradeEl.classList.toggle("show", tradeOpen);
     if (tradeOpen) refreshTradeList();
@@ -397,6 +459,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   function toggleBuild(open = !buildOpen): void {
     buildOpen = open;
     if (buildOpen && inventoryOpen) toggleInventory(false);
+    if (buildOpen && moreOpen) toggleMore(false);
     if (!buildEl) return;
     buildEl.classList.toggle("show", buildOpen);
     if (buildOpen) refreshBuildList();
@@ -554,13 +617,119 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (inventoryOpen) {
       if (buildOpen) toggleBuild(false);
       if (tradeOpen) toggleTrade(false);
+      if (moreOpen) toggleMore(false);
       refreshInventory();
     }
   }
 
   function openBuild(): void {
     if (inventoryOpen) toggleInventory(false);
+    if (moreOpen) toggleMore(false);
     toggleBuild(true);
+  }
+
+  function toggleMore(open = !moreOpen): void {
+    moreOpen = open;
+    if (moreEl) moreEl.classList.toggle("show", moreOpen);
+    if (!moreOpen) return;
+    if (buildOpen) toggleBuild(false);
+    if (tradeOpen) toggleTrade(false);
+    if (inventoryOpen) toggleInventory(false);
+  }
+
+  if (quickHeal) {
+    quickHeal.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      tryHeal();
+    });
+  }
+  if (quickReload) {
+    quickReload.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      startReload(state);
+      refreshHud();
+    });
+  }
+  if (quickMelee) {
+    quickMelee.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      input.triggerMelee();
+    });
+  }
+  if (quickBag) {
+    quickBag.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      toggleInventory();
+    });
+  }
+  if (quickMore) {
+    quickMore.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      toggleMore();
+    });
+  }
+  if (moreClose) moreClose.addEventListener("click", () => toggleMore(false));
+  if (moreEat) {
+    moreEat.addEventListener("click", () => {
+      input.triggerUse("eat");
+      toggleMore(false);
+    });
+  }
+  if (moreDrink) {
+    moreDrink.addEventListener("click", () => {
+      input.triggerUse("drink");
+      toggleMore(false);
+    });
+  }
+  if (moreMeds) {
+    moreMeds.addEventListener("click", () => {
+      input.triggerUse("meds");
+      toggleMore(false);
+    });
+  }
+  if (moreBuild) {
+    moreBuild.addEventListener("click", () => {
+      toggleMore(false);
+      openBuild();
+    });
+  }
+  if (moreDrive) {
+    moreDrive.addEventListener("click", () => {
+      toggleMore(false);
+      if (state.driving) exitVehicle(state);
+      else enterVehicle(state);
+      refreshHud();
+      save();
+    });
+  }
+  if (moreSound) {
+    moreSound.addEventListener("click", () => {
+      const on = audio.toggle();
+      const sub = moreSound.querySelector("small");
+      if (sub) sub.textContent = on ? "on" : "off";
+    });
+  }
+  interface InstallPrompt extends Event {
+    prompt(): Promise<void>;
+    userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+  }
+  let installPrompt: InstallPrompt | null = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    installPrompt = e as InstallPrompt;
+    if (moreInstall) moreInstall.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    if (moreInstall) moreInstall.hidden = true;
+  });
+  if (moreInstall) {
+    moreInstall.addEventListener("click", async () => {
+      if (!installPrompt) return;
+      await installPrompt.prompt();
+      installPrompt = null;
+      moreInstall.hidden = true;
+    });
   }
 
   if (buildBtn) {
@@ -596,6 +765,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       if (inventoryOpen) toggleInventory(false);
       if (buildOpen) toggleBuild(false);
       if (tradeOpen) toggleTrade(false);
+      if (moreOpen) toggleMore(false);
     }
   });
   refreshHud();
@@ -657,6 +827,16 @@ function start(ctx: CanvasRenderingContext2D): void {
     refreshHud();
     if (inventoryOpen) refreshInventory();
     save();
+  }
+
+  function paintStick(el: HTMLElement | null, s: { active: boolean; ox: number; oy: number; dx: number; dy: number }): void {
+    if (!el) return;
+    el.classList.toggle("active", s.active);
+    if (!s.active) return;
+    el.style.left = `${s.ox}px`;
+    el.style.top = `${s.oy}px`;
+    const knob = el.firstElementChild as HTMLElement | null;
+    if (knob) knob.style.transform = `translate(calc(-50% + ${s.dx}px), calc(-50% + ${s.dy}px))`;
   }
 
   function tryHeal(): void {
@@ -1103,6 +1283,15 @@ function start(ctx: CanvasRenderingContext2D): void {
     acc += elapsedMs / 1000;
 
     const inp = input.read();
+    const stickAim = input.readAim();
+    if (stickAim) {
+      state.aimX = state.player.x + stickAim.x * 240;
+      state.aimY = state.player.y - 10 + stickAim.y * 240;
+      state.aimActive = true;
+    }
+    const sticks = input.sticks();
+    paintStick(moveStickEl, sticks.move);
+    paintStick(aimStickEl, sticks.aim);
     if (input.consumeBuild()) toggleBuild();
     if (input.consumeVehicle()) {
       if (state.driving) exitVehicle(state);
@@ -1118,7 +1307,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (input.consumeInteract()) tryInteract();
     if (input.consumeHeal()) tryHeal();
     let steps = 0;
-    const menuOpen = buildOpen || tradeOpen || inventoryOpen;
+    const menuOpen = buildOpen || tradeOpen || inventoryOpen || moreOpen;
     if (menuOpen) acc = 0;
     while (acc >= SIM_DT && steps < 8 && !state.dead && !menuOpen) {
       step(state, world, inp);

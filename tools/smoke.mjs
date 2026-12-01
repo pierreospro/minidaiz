@@ -366,7 +366,7 @@ if (api) {
 
 const combatOk =
   !!combat &&
-  combat.hpAfter === 70 &&
+  combat.hpAfter === combat.hpBefore - 30 &&
   combat.hpHealed > combat.hpAfter &&
   combat.kills >= 1 &&
   combat.corpses >= 1 &&
@@ -448,10 +448,70 @@ const lootOk =
   lootFlow.savedInventoryEntries >= 1 &&
   lootFlow.reSearchToast === "Already searched";
 
+const mobileErrors = [];
+const mobileVc = new VirtualConsole();
+mobileVc.on("jsdomError", (e) => mobileErrors.push(`jsdom: ${e.message}`));
+mobileVc.on("error", (...a) => mobileErrors.push(`console.error: ${a.map(String).join(" ")}`));
+const mobileDom = new JSDOM(html, {
+  runScripts: "dangerously",
+  pretendToBeVisual: true,
+  url: "https://localhost/minidaiz/?diag=1",
+  virtualConsole: mobileVc,
+  beforeParse(win) {
+    Object.defineProperty(win, "innerWidth", { value: 390, configurable: true });
+    Object.defineProperty(win, "innerHeight", { value: 844, configurable: true });
+    win.matchMedia = (query) => ({
+      matches: query.includes("pointer: coarse"),
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent() { return false; },
+    });
+  },
+});
+const mobileDoc = mobileDom.window.document;
+let mobileDiag = "";
+for (let i = 0; i < 30; i++) {
+  await wait(120);
+  mobileDiag = mobileDoc.getElementById("diag")?.textContent ?? "";
+  if (mobileDiag.startsWith("running") || mobileDiag.startsWith("error")) break;
+}
+const mobileCanvas = mobileDoc.getElementById("game");
+const pointerDown = () => new mobileDom.window.Event("pointerdown", { bubbles: true, cancelable: true });
+mobileDoc.getElementById("qbag")?.dispatchEvent(pointerDown());
+await wait(80);
+const mobileBagOpen = mobileDoc.getElementById("inventory")?.classList.contains("show") ?? false;
+mobileDom.window.dispatchEvent(new mobileDom.window.KeyboardEvent("keydown", { key: "Escape" }));
+await wait(40);
+mobileDoc.getElementById("qmore")?.dispatchEvent(pointerDown());
+await wait(80);
+const mobileMoreOpen = mobileDoc.getElementById("more")?.classList.contains("show") ?? false;
+mobileDom.window.dispatchEvent(new mobileDom.window.KeyboardEvent("keydown", { key: "Escape" }));
+await wait(40);
+const mobile = {
+  diag: mobileDiag,
+  canvas: mobileCanvas ? `${mobileCanvas.width}x${mobileCanvas.height}` : null,
+  quickButtons: mobileDoc.querySelectorAll("#quickbar button").length,
+  bagOpen: mobileBagOpen,
+  moreOpen: mobileMoreOpen,
+  errors: mobileErrors.slice(0, 5),
+};
+const mobileOk =
+  mobileDiag.startsWith("running") &&
+  mobile.canvas === "540x1168" &&
+  mobile.quickButtons === 5 &&
+  mobileBagOpen === true &&
+  mobileMoreOpen === true &&
+  mobileErrors.length === 0;
+
 const out = {
   ok:
     diag.startsWith("running") &&
     errors.length === 0 &&
+    mobileOk &&
     interactToast === "Nothing to cook" &&
     lootOk &&
     inventoryOk &&
@@ -491,6 +551,8 @@ const out = {
   peopleOk,
   death,
   deathOk,
+  mobile,
+  mobileOk,
   newRunWorks: seedBefore !== seedAfter && seedAfter.startsWith("seed "),
   savedVersion: saved && saved !== "blocked" ? saved.v : saved,
   savedShape: saved && saved !== "blocked"

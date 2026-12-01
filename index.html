@@ -4,15 +4,22 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <meta name="theme-color" content="#0d1110" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="MiniDaiZ" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
     <title>MiniDaiZ</title>
     <style>
       :root { color-scheme: dark; --panel: rgba(13, 17, 16, 0.66); --line: rgba(232, 226, 212, 0.14); --ink: #ece6d8; --dim: #9aa39b; --accent: #f0c463; }
       * { box-sizing: border-box; }
       html, body {
-        margin: 0; padding: 0; height: 100%; overflow: hidden;
+        margin: 0; padding: 0; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none;
         background: #0d1110; color: var(--ink);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-        -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+        -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
       }
       #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
       canvas { width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
@@ -204,6 +211,55 @@
       #actions button:active { transform: scale(0.94); }
       @media (hover: none) and (pointer: coarse) { #actions { display: flex; } }
 
+      #quickbar { position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: none; gap: 6px; z-index: 2; }
+      #quickbar button {
+        pointer-events: auto; cursor: pointer; font: inherit; color: #ece6d8; touch-action: manipulation;
+        width: 48px; height: 46px; border-radius: 12px; padding: 4px 2px;
+        background: rgba(13,17,16,0.82); border: 1px solid rgba(232,226,212,0.24);
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+        font-size: 9px; letter-spacing: 0.02em; box-shadow: 0 4px 14px rgba(0,0,0,0.28);
+      }
+      #quickbar button b { font-size: 10px; font-weight: 600; }
+      #quickbar button small { font-size: 8px; color: #f0c463; min-height: 9px; }
+      #quickbar button:active { transform: scale(0.94); }
+
+      .stick {
+        position: fixed; width: 106px; height: 106px; margin: -53px 0 0 -53px; border-radius: 50%;
+        border: 1px solid rgba(232,226,212,0.3); background: radial-gradient(circle, rgba(232,226,212,0.07), rgba(13,17,16,0.16));
+        opacity: 0; transition: opacity .12s ease; pointer-events: none; z-index: 1;
+      }
+      .stick.active { opacity: 1; }
+      .stick.aim { border-color: rgba(240,196,99,0.55); }
+      .stick i {
+        position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; border-radius: 50%;
+        background: rgba(232,226,212,0.28); border: 1px solid rgba(255,255,255,0.26);
+        transform: translate(-50%, -50%); will-change: transform;
+      }
+      .stick.aim i { background: rgba(240,196,99,0.28); }
+
+      #more { position: absolute; inset: 0; display: none; place-items: end center; background: rgba(7,10,9,0.62); z-index: 7; pointer-events: auto; padding: 0; }
+      #more.show { display: grid; }
+      #moresheet {
+        width: min(560px, 100%); background: rgba(13,17,16,0.98); border: 1px solid rgba(232,226,212,0.22);
+        border-radius: 14px 14px 0 0; padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+        box-shadow: 0 -18px 60px rgba(0,0,0,0.5);
+      }
+      #morehead { display: flex; align-items: flex-start; gap: 10px; }
+      #morehead h2 { margin: 0; font-size: 15px; letter-spacing: 0.04em; color: #ece6d8; }
+      #moresheet .sub { font-size: 10px; color: rgba(236,230,216,0.55); margin: 2px 0 10px; }
+      #moreclose {
+        margin-left: auto; flex: none; width: 30px; height: 30px; border-radius: 8px;
+        border: 1px solid rgba(232,226,212,0.2); background: rgba(232,226,212,0.08);
+        color: #ece6d8; font: inherit; font-size: 16px; line-height: 1; cursor: pointer;
+      }
+      #moregrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+      #moregrid button {
+        min-height: 46px; border-radius: 9px; border: 1px solid rgba(232,226,212,0.14);
+        background: rgba(232,226,212,0.055); color: #ece6d8; font: inherit; font-size: 11.5px; cursor: pointer;
+      }
+      #moregrid button:active { transform: scale(0.985); }
+      #moregrid button small { display: block; font-size: 8.5px; color: rgba(240,196,99,0.8); margin-top: 2px; }
+
       #death {
         position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center;
         background: rgba(8, 10, 9, 0.78); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
@@ -275,6 +331,18 @@
         .inv-card { min-height: 44px; }
         .inv-name { font-size: 12px; }
         #invfoot { margin-top: 9px; }
+        #actions { display: none; }
+        #quickbar { display: flex; }
+        #promptwrap { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+        #prompt { padding: 7px 13px; font-size: 12px; }
+        #loot { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+        #inventory, #build, #trade, #more { align-items: end; justify-items: center; }
+        #invsheet, #buildsheet, #tradesheet {
+          width: min(620px, 100%); max-height: calc(100vh - 20px);
+          border-radius: 14px 14px 0 0; border-bottom: 0;
+          padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        }
+        #buildsheet, #tradesheet { overflow-y: auto; }
       }
     </style>
   </head>
@@ -319,6 +387,38 @@
       <div id="promptwrap">
         <button id="prompt" type="button" hidden><span id="prompt-label">Search supply crate</span></button>
         <div id="hint"><em>WASD</em> move <span class="dim">&middot;</span> <em>Space</em> fire <span class="dim">&middot;</span> <em>J</em> melee <span class="dim">&middot;</span> <em>R</em> reload <span class="dim">&middot;</span> <em>1-3</em> guns <span class="dim">&middot;</span> <em>T</em> drive <span class="dim">&middot;</span> <em>B</em> build <span class="dim">&middot;</span> <em>E</em> interact <span class="dim">&middot;</span> <em>Z/X/C/V</em> eat/drink/bandage/meds</div>
+      </div>
+
+      <div id="quickbar">
+        <button id="qheal" type="button"><b>Heal</b><small id="qhealcount">0</small></button>
+        <button id="qreload" type="button"><b>Reload</b><small></small></button>
+        <button id="qmelee" type="button"><b>Melee</b><small></small></button>
+        <button id="qbag" type="button"><b>Bag</b><small id="qbagcount">0</small></button>
+        <button id="qmore" type="button"><b>More</b><small></small></button>
+      </div>
+
+      <div id="movestick" class="stick"><i></i></div>
+      <div id="aimstick" class="stick aim"><i></i></div>
+
+      <div id="more">
+        <div id="moresheet" role="dialog" aria-modal="true" aria-labelledby="moretitle">
+          <div id="morehead">
+            <div>
+              <h2 id="moretitle">Actions</h2>
+              <div class="sub">Left thumb moves. Right thumb aims and fires.</div>
+            </div>
+            <button id="moreclose" type="button" aria-label="Close actions">&#215;</button>
+          </div>
+          <div id="moregrid">
+            <button id="moreEat" type="button">Eat<small>food</small></button>
+            <button id="moreDrink" type="button">Drink<small>water</small></button>
+            <button id="moreMeds" type="button">Meds<small>infection</small></button>
+            <button id="moreBuild" type="button">Build<small>structures</small></button>
+            <button id="moreDrive" type="button">Drive<small>truck</small></button>
+            <button id="moreSound" type="button">Sound<small>on</small></button>
+            <button id="moreInstall" type="button" hidden>Install<small>android app</small></button>
+          </div>
+        </div>
       </div>
 
       <div id="actions">
@@ -390,6 +490,13 @@
       </div>
     </div>
     <div id="boot">surviving landscape</div>
+    <script>
+      if ("serviceWorker" in navigator && location.protocol === "https:") {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("./sw.js").catch(function () {});
+        });
+      }
+    </script>
     <script type="module" src="/src/game/main.ts"></script>
   </body>
 </html>
