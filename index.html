@@ -180,10 +180,12 @@
       #lootfoot button:disabled { opacity: 0.38; cursor: default; }
       #loottakeall { border-color: rgba(240,196,99,0.36) !important; color: #f0c463 !important; }
       #invfoot { display: flex; gap: 8px; margin-top: 12px; }
-      #invnewrun, #invclosebtn {
+      #invnewrun, #invclosebtn, #invcraft {
         flex: 1; padding: 8px; border-radius: 8px; border: 1px solid rgba(232,226,212,0.2);
         background: rgba(232,226,212,0.08); color: #ece6d8; font: inherit; font-size: 11px; cursor: pointer;
       }
+      #invcraft { flex: 1.6; border-color: rgba(195,232,141,0.4); color: rgba(210,240,160,0.95); }
+      #invcraft:disabled { opacity: 0.42; cursor: default; }
       #invnewrun { border-color: rgba(232,226,212,0.14); color: rgba(236,230,216,0.62); }
       #bagstat { pointer-events: auto; cursor: pointer; }
       #bagstat:hover .v { color: var(--accent); }
@@ -570,6 +572,7 @@
             </div>
           </div>
           <div id="invfoot">
+            <button id="invcraft" type="button">Craft bandage</button>
             <button id="invclosebtn" type="button">Close</button>
             <button id="invnewrun" type="button">New run</button>
           </div>

@@ -38,6 +38,7 @@ import {
   WORLD_TILES,
 } from "../src/sim/world";
 import { parseSave, restore, serialize } from "../src/sim/save";
+import { canCraft, craft } from "../src/sim/craft";
 import { BIOME } from "../src/sim/biomes";
 import { ITEMS, rollLoot, type ContainerKind } from "../src/sim/loot";
 import {
@@ -831,6 +832,19 @@ describe("people", () => {
     const before = z.hp;
     for (let i = 0; i < 40; i++) updateDog(s, w, 1 / 30);
     expect(z.hp).toBeLessThan(before);
+  });
+
+  it("crafts bandages from cloth", () => {
+    const w = generateWorld(2032);
+    const s = createState(w);
+    s.inventory.cloth = 3;
+    expect(canCraft(s, "bandage")).toBe(true);
+    const before = s.inventory.bandage ?? 0;
+    expect(craft(s, "bandage")).toBe(true);
+    expect(s.inventory.cloth).toBe(1);
+    expect(s.inventory.bandage).toBe(before + 1);
+    expect(canCraft(s, "bandage")).toBe(false);
+    expect(craft(s, "bandage")).toBe(false);
   });
 
   it("trades resources and completes the cloth quest", () => {

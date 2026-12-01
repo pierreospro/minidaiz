@@ -91,6 +91,7 @@ import {
 import { CONTAINER_NAME, ITEMS, itemName, type ItemKind, type LootStack } from "../sim/loot";
 import { PERKS, carryBonus, levelForXp, xpProgress } from "../sim/progression";
 import { CATEGORY_LABEL, isMeleeItem, isWearable, itemCategory, itemTier } from "../sim/loot";
+import { canCraft, craft } from "../sim/craft";
 import {
   EQUIP_SLOTS,
   SLOT_LABEL,
@@ -209,6 +210,7 @@ const invSupplies = document.getElementById("invsupplies");
 const invClose = document.getElementById("invclose") as HTMLButtonElement | null;
 const invCloseBtn = document.getElementById("invclosebtn") as HTMLButtonElement | null;
 const invNewRun = document.getElementById("invnewrun") as HTMLButtonElement | null;
+const invCraft = document.getElementById("invcraft") as HTMLButtonElement | null;
 const moveStickEl = document.getElementById("movestick");
 const aimStickEl = document.getElementById("aimstick");
 const quickHeal = document.getElementById("qheal") as HTMLButtonElement | null;
@@ -821,6 +823,11 @@ function start(ctx: CanvasRenderingContext2D): void {
     const cap = capacityOf(state.equipment, carryBonus(prog.level));
     const used = carriedSize(state.inventory);
     invSummary.textContent = `Lv ${prog.level} - ${Math.round(used)}/${cap} carried - ${Math.round(armorOf(state.equipment) * 100)}% armor - ${guns}/3 guns`;
+    if (invCraft) {
+      const cloth = state.inventory.cloth ?? 0;
+      invCraft.disabled = !canCraft(state, "bandage");
+      invCraft.textContent = `Craft bandage (${Math.min(2, cloth)}/2 cloth)`;
+    }
     invWeapons.textContent = "";
     for (let i = 0; i < 3; i++) invWeapons.appendChild(weaponCard(i));
     refreshDoll();
@@ -1088,6 +1095,18 @@ function start(ctx: CanvasRenderingContext2D): void {
     invNewRun.addEventListener("click", () => {
       toggleInventory(false);
       newRun();
+    });
+  }
+  if (invCraft) {
+    invCraft.addEventListener("click", () => {
+      if (craft(state, "bandage")) {
+        showToast("Crafted a bandage");
+        afterUse();
+        refreshInventory();
+        save();
+      } else {
+        showToast("Need 2 cloth");
+      }
     });
   }
   window.addEventListener("keydown", (e) => {
