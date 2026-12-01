@@ -1,6 +1,7 @@
 import { buildArt, type Art, type Ctx, type Factory, type Sprite } from "./art";
 import { hash2 } from "../engine/rng";
 import { nightAmount, REACH, type GameState } from "../sim/sim";
+import type { Zombie } from "../sim/combat";
 import { BIOME_INFO, biomeName } from "../sim/biomes";
 import { G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
 
@@ -233,6 +234,67 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
   }
 
+  function drawZombieBody(ctx: Ctx, z: Zombie, ox: number, oy: number, elapsed: number): void {
+    if (z.dead) {
+      blit(ctx, art.corpse, ox - 15, oy - 12);
+      return;
+    }
+    drawShadow(ctx, ox, oy, 5.5);
+    const frames = z.kind === "runner" ? art.runner : art.zombie;
+    const dir = frames[z.dir] as Sprite[];
+    const frame = dir[Math.floor(z.anim) % dir.length] as Sprite;
+    blit(ctx, frame, ox - 9, oy - 22);
+
+    if (z.flash > 0) {
+      ctx.fillStyle = `rgba(255,240,228,${Math.min(0.65, z.flash * 4).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(ox, oy - 12, 7, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (z.hp < z.maxHp) {
+      const w = 13;
+      const x = ox - w / 2;
+      const y = oy - 29;
+      ctx.fillStyle = "rgba(12,14,12,0.7)";
+      ctx.fillRect(x - 0.5, y - 0.5, w + 1, 3.4);
+      ctx.fillStyle = z.kind === "runner" ? "#d0584a" : "#c04b3f";
+      ctx.fillRect(x, y, (w * Math.max(0, z.hp)) / z.maxHp, 2.4);
+    }
+
+    if (z.state === "wind") {
+      const k = 0.55 + Math.sin(elapsed * 22) * 0.3;
+      ctx.fillStyle = `rgba(255,92,70,${k.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy - 36);
+      ctx.lineTo(ox + 3, oy - 31);
+      ctx.lineTo(ox, oy - 26);
+      ctx.lineTo(ox - 3, oy - 31);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  function drawSwing(ctx: Ctx, state: GameState, px: number, py: number): void {
+    const t = state.player.attackT;
+    if (t <= 0) return;
+    const k = 1 - t / 0.2;
+    const dir = state.player.dir;
+    const centre = dir === 0 ? Math.PI / 2 : dir === 1 ? -Math.PI / 2 : dir === 2 ? 0 : Math.PI;
+    const spin = dir === 1 || dir === 3 ? -1 : 1;
+    const a0 = centre - 0.85 * spin + k * 1.3 * spin;
+    ctx.strokeStyle = `rgba(255,246,220,${((1 - k) * 0.7).toFixed(3)})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(px, py - 10, 17, a0, a0 + 0.7);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255,220,160,${((1 - k) * 0.35).toFixed(3)})`;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(px, py - 10, 15, a0 + 0.05, a0 + 0.55);
+    ctx.stroke();
+  }
+
   function render(state: GameState, world: World, cam: Camera, elapsed: number): void {
     const ctx = target;
     ctx.imageSmoothingEnabled = true;
@@ -288,6 +350,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       y: number;
       p?: Prop;
       c?: Container;
+      z?: Zombie;
     }
     const drawables: Drawable[] = [];
     for (let i = start; i < end; i++) {
@@ -303,14 +366,22 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       if (ox < -60 || ox > VW + 60) continue;
       drawables.push({ y: c.y, c });
     }
+    for (const z of state.zombies) {
+      const oy = Math.round(z.y) - cy;
+      if (oy < -60 || oy > VH + 60) continue;
+      const ox = Math.round(z.x) - cx;
+      if (ox < -60 || ox > VW + 60) continue;
+      drawables.push({ y: z.y, z });
+    }
     drawables.sort((a, b) => a.y - b.y);
 
     const drawPlayer = (): void => {
       playerDrawn = true;
       drawShadow(ctx, playerX, playerY - 1, 6);
-      const frameIdx = state.player.moving ? Math.floor(state.player.anim) % 4 : 0;
+      const frameIdx = state.player.moving || state.player.attackT > 0 ? Math.floor(state.player.anim) % 4 : 0;
       const frame = (art.player[state.player.dir] as Sprite[])[frameIdx];
       blit(ctx, frame, playerX - 8, playerY - 21);
+      drawSwing(ctx, state, playerX, playerY);
     };
 
     for (const d of drawables) {
@@ -331,9 +402,22 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         const dy = c.y - state.player.y;
         const near = dx * dx + dy * dy <= REACH * REACH;
         drawContainer(ctx, c, ox, oy, elapsed, near);
+      } else if (d.z) {
+        drawZombieBody(ctx, d.z, Math.round(d.z.x) - cx, Math.round(d.z.y) - cy, elapsed);
       }
     }
     if (!playerDrawn) drawPlayer();
+
+    for (const p of state.particles) {
+      const ox = p.x - cx;
+      const oy = p.y - cy;
+      if (ox < -20 || ox > VW + 20 || oy < -20 || oy > VH + 20) continue;
+      const a = Math.max(0, Math.min(1, p.life / p.max));
+      ctx.fillStyle = p.kind === "blood" ? `rgba(122,31,26,${(a * 0.9).toFixed(3)})` : `rgba(201,189,162,${(a * 0.55).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(ox, oy, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     const tint = timeTint(state.clock);
     if (tint) {
@@ -386,6 +470,15 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, VW, VH);
+
+    if (state.player.hurtT > 0 && !state.dead) {
+      const a = Math.min(0.5, state.player.hurtT * 0.85);
+      const hurt = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.3, VW / 2, VH / 2, VH * 0.92);
+      hurt.addColorStop(0, "rgba(120,20,14,0)");
+      hurt.addColorStop(1, `rgba(120,20,14,${a.toFixed(3)})`);
+      ctx.fillStyle = hurt;
+      ctx.fillRect(0, 0, VW, VH);
+    }
 
     if (!minimap || minimap.world !== world) {
       minimap = { world, canvas: buildMinimap(world) };

@@ -1,0 +1,144 @@
+import { createRequire } from "node:module";
+import { RENDER_SCALE } from "../src/render/art";
+import { createRenderer } from "../src/render/renderer";
+import { generateWorld, WORLD_PX } from "../src/sim/world";
+import { createState, emptyInput, step } from "../src/sim/sim";
+import { spawnZombie } from "../src/sim/combat";
+
+const require = createRequire(import.meta.url);
+const { createCanvas } = require("canvas") as {
+  createCanvas: (w: number, h: number) => any;
+};
+
+const VW = 480;
+const VH = 270;
+
+const factory = (w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } => {
+  const c = createCanvas(w * RENDER_SCALE, h * RENDER_SCALE);
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.scale(RENDER_SCALE, RENDER_SCALE);
+  return { canvas: c as unknown as HTMLCanvasElement, ctx: ctx as unknown as CanvasRenderingContext2D };
+};
+
+const world = generateWorld(20261130);
+const state = createState(world);
+state.spawnTimer = 1e9;
+state.clock = 12 * 60;
+
+const frame = factory(VW, VH);
+const renderer = createRenderer(factory, frame.ctx, { w: VW, h: VH });
+const cam = {
+  x: Math.min(WORLD_PX - VW, Math.max(0, state.player.x - VW / 2)),
+  y: Math.min(WORLD_PX - VH, Math.max(0, state.player.y - VH / 2)),
+};
+
+function grab(): Buffer {
+  return (frame.ctx as any).getImageData(0, 0, VW * RENDER_SCALE, VH * RENDER_SCALE).data as Buffer;
+}
+
+function diff(a: Buffer, b: Buffer): { pixels: number; x0: number; y0: number; x1: number; y1: number } {
+  let pixels = 0;
+  let x0 = 1e9;
+  let y0 = 1e9;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < VH * RENDER_SCALE; y++) {
+    for (let x = 0; x < VW * RENDER_SCALE; x++) {
+      const i = (y * VW * RENDER_SCALE + x) * 4;
+      const d =
+        Math.abs((a[i] as number) - (b[i] as number)) +
+        Math.abs((a[i + 1] as number) - (b[i + 1] as number)) +
+        Math.abs((a[i + 2] as number) - (b[i + 2] as number));
+      if (d > 24) {
+        pixels++;
+        if (x < x0) x0 = x;
+        if (y < y0) y0 = y;
+        if (x > x1) x1 = x;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  return { pixels, x0, y0, x1, y1 };
+}
+
+function shot(): Buffer {
+  renderer.render(state, world, cam, 7.5);
+  return grab();
+}
+
+const playerScreenX = (state.player.x - cam.x) * RENDER_SCALE;
+const playerScreenY = (state.player.y - cam.y) * RENDER_SCALE;
+
+const base = shot();
+
+const walker = spawnZombie(state, world, state.player.x + 52, state.player.y - 4, "walker");
+const runner = spawnZombie(state, world, state.player.x - 58, state.player.y + 8, "runner");
+const withInfected = shot();
+const infectedDiff = diff(base, withInfected);
+
+state.zombies = [walker, runner];
+walker.state = "wind";
+runner.hp = 20;
+const wind = shot();
+const windDiff = diff(withInfected, wind);
+
+state.zombies = [];
+state.player.attackT = 0.14;
+state.player.dir = 2;
+const swing = shot();
+const swingDiff = diff(base, swing);
+state.player.attackT = 0;
+
+const corpse = spawnZombie(state, world, state.player.x + 40, state.player.y + 10, "walker");
+corpse.dead = true;
+corpse.corpse = 5;
+const withCorpse = shot();
+const corpseDiff = diff(base, withCorpse);
+
+function spritePixels(sprite: { canvas: any }): number {
+  const ctx = sprite.canvas.getContext("2d");
+  const data = ctx.getImageData(0, 0, sprite.canvas.width, sprite.canvas.height).data;
+  let n = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i] > 8) n++;
+  return n;
+}
+
+const checks = {
+  zombieSprites: {
+    walkerPixels: spritePixels((renderer.art.zombie[0] as any)[0]),
+    runnerPixels: spritePixels((renderer.art.runner[0] as any)[0]),
+    corpsePixels: spritePixels(renderer.art.corpse),
+  },
+  infectedVisible: infectedDiff.pixels > 900,
+  infectedLeftOfPlayer: infectedDiff.x0 < playerScreenX,
+  infectedRightOfPlayer: infectedDiff.x1 > playerScreenX,
+  woundedStateChanges: windDiff.pixels > 60,
+  swingOfScreen: swingDiff.pixels > 120 && swingDiff.x1 > playerScreenX,
+  corpseVisible: corpseDiff.pixels > 300,
+};
+
+const ok = Object.entries(checks)
+  .filter(([k]) => k !== "zombieSprites")
+  .every(([, v]) => v === true) &&
+  checks.zombieSprites.walkerPixels > 120 &&
+  checks.zombieSprites.runnerPixels > 120 &&
+  checks.zombieSprites.corpsePixels > 200;
+
+console.log(
+  JSON.stringify(
+    {
+      ok,
+      checks,
+      spriteCounts: checks.zombieSprites,
+      infectedDiff,
+      windDiff,
+      swingDiff,
+      corpseDiff,
+      playerScreen: { x: playerScreenX, y: playerScreenY },
+    },
+    null,
+    2,
+  ),
+);
+process.exit(ok ? 0 : 1);

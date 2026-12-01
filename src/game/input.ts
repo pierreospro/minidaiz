@@ -3,17 +3,23 @@ import { emptyInput, type InputState } from "../sim/sim";
 export interface InputSource {
   read(): InputState;
   consumeInteract(): boolean;
+  consumeHeal(): boolean;
+  triggerAttack(): void;
+  triggerHeal(): void;
 }
 
 export function createInput(target: HTMLElement): InputSource {
   const keys = new Set<string>();
   let interact = false;
+  let attackQueued = false;
+  let healQueued = false;
   const touch = { active: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0, dist: 0 };
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
     keys.add(e.key.toLowerCase());
     if ((e.key === "e" || e.key === "E") && !e.repeat) interact = true;
+    if ((e.key === "q" || e.key === "Q") && !e.repeat) healQueued = true;
   };
   const onKeyUp = (e: KeyboardEvent): void => {
     keys.delete(e.key.toLowerCase());
@@ -53,6 +59,7 @@ export function createInput(target: HTMLElement): InputSource {
   };
   const onUp = (e: PointerEvent): void => {
     if (e.pointerId !== touch.id) return;
+    if (touch.active && touch.dist <= 10) attackQueued = true;
     touch.active = false;
     touch.dist = 0;
     touch.dx = 0;
@@ -77,6 +84,11 @@ export function createInput(target: HTMLElement): InputSource {
       if (keys.has("a") || keys.has("arrowleft")) inp.left = true;
       if (keys.has("d") || keys.has("arrowright")) inp.right = true;
       if (keys.has("shift")) inp.sprint = true;
+      if (keys.has(" ") || keys.has("j") || keys.has("f")) inp.attack = true;
+      if (attackQueued) {
+        inp.attack = true;
+        attackQueued = false;
+      }
       if (touch.active && touch.dist > 12) {
         if (touch.dx > 12) inp.right = true;
         if (touch.dx < -12) inp.left = true;
@@ -90,6 +102,17 @@ export function createInput(target: HTMLElement): InputSource {
       if (!interact) return false;
       interact = false;
       return true;
+    },
+    consumeHeal(): boolean {
+      if (!healQueued) return false;
+      healQueued = false;
+      return true;
+    },
+    triggerAttack(): void {
+      attackQueued = true;
+    },
+    triggerHeal(): void {
+      healQueued = true;
     },
   };
 }

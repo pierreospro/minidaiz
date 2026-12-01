@@ -1,5 +1,6 @@
 import { blockedAt, WORLD_PX, type World } from "./world";
 import type { LootStack } from "./loot";
+import { PLAYER_MAX_HP, updateCombat, type Particle, type Zombie } from "./combat";
 
 export const SIM_HZ = 30;
 export const SIM_DT = 1 / SIM_HZ;
@@ -15,6 +16,7 @@ export interface InputState {
   left: boolean;
   right: boolean;
   sprint: boolean;
+  attack: boolean;
 }
 
 export interface Player {
@@ -24,6 +26,12 @@ export interface Player {
   anim: number;
   moving: boolean;
   speed: number;
+  hp: number;
+  maxHp: number;
+  attackCd: number;
+  attackT: number;
+  hurtT: number;
+  iframe: number;
 }
 
 export interface GameState {
@@ -33,6 +41,13 @@ export interface GameState {
   day: number;
   player: Player;
   inventory: Record<string, number>;
+  zombies: Zombie[];
+  particles: Particle[];
+  notices: string[];
+  kills: number;
+  dead: boolean;
+  spawnTimer: number;
+  nextZombieId: number;
 }
 
 export const emptyInput = (): InputState => ({
@@ -41,6 +56,7 @@ export const emptyInput = (): InputState => ({
   left: false,
   right: false,
   sprint: false,
+  attack: false,
 });
 
 export function createState(world: World): GameState {
@@ -56,8 +72,21 @@ export function createState(world: World): GameState {
       anim: 0,
       moving: false,
       speed: 0,
+      hp: PLAYER_MAX_HP,
+      maxHp: PLAYER_MAX_HP,
+      attackCd: 0,
+      attackT: 0,
+      hurtT: 0,
+      iframe: 0,
     },
-    inventory: {},
+    inventory: { bandage: 2 },
+    zombies: [],
+    particles: [],
+    notices: [],
+    kills: 0,
+    dead: false,
+    spawnTimer: 15,
+    nextZombieId: 1,
   };
 }
 
@@ -65,6 +94,7 @@ const WALK = 50;
 const SPRINT = 82;
 
 export function step(s: GameState, w: World, inp: InputState): void {
+  if (s.dead) return;
   s.ticks += 1;
 
   s.clock += SIM_DT * GAME_MIN_PER_SEC;
@@ -106,6 +136,8 @@ export function step(s: GameState, w: World, inp: InputState): void {
     const ddy = poi.y - s.player.y;
     if (ddx * ddx + ddy * ddy < REVEAL * REVEAL) poi.discovered = true;
   }
+
+  updateCombat(s, w, SIM_DT, inp.attack);
 }
 
 export function nearestContainer(s: GameState, w: World): number {
@@ -177,4 +209,11 @@ export function clockString(clock: number): string {
 export function nightAmount(clock: number): number {
   const h = clock / 60;
   return (1 - Math.cos(((h - 13) / 24) * Math.PI * 2)) / 2;
+}
+
+export function drainNotices(s: GameState): string[] {
+  if (s.notices.length === 0) return [];
+  const out = s.notices.slice();
+  s.notices.length = 0;
+  return out;
 }

@@ -1152,6 +1152,232 @@ function buildPlayer(f: Factory): Sprite[][] {
   return dirs;
 }
 
+
+function drawZombie(ctx: Ctx, dir: number, frame: number, runner: boolean): void {
+  const step = [0, 1, 0, -1][frame] ?? 0;
+  const bob = frame === 1 || frame === 3 ? 0.7 : 0;
+  const top = 4 - bob;
+  const cx = 8;
+  const skin = runner ? "#a89480" : "#9fb18b";
+  const skinDark = runner ? "#7d6a58" : "#75876a";
+  const cloth = runner ? "#6c3a31" : "#4c5748";
+  const clothDark = runner ? "#4a2621" : "#343d33";
+  const blood = runner ? "#8e2a22" : "#712420";
+
+  ctx.fillStyle = "rgba(8,12,10,0.24)";
+  ctx.beginPath();
+  ctx.ellipse(cx, 21, 5, 1.5, 0, 0, TAU);
+  ctx.fill();
+
+  const legY = top + 14;
+  ctx.fillStyle = linear(ctx, 5, legY, 11, legY + 6, [
+    [0, lighten(clothDark, 0.08)],
+    [1, darken(clothDark, 0.25)],
+  ]);
+  ctx.beginPath();
+  ctx.rect(5, legY, 2.5, 5 + step);
+  ctx.rect(9, legY, 2.5, 5 - step);
+  ctx.fill();
+  ctx.fillStyle = skinDark;
+  ctx.fillRect(5, legY + 4.8 + step, 2.5, 1.6);
+  ctx.fillRect(9, legY + 4.8 - step, 2.5, 1.6);
+
+  if (dir === 1) {
+    ctx.fillStyle = linear(ctx, 4, top + 6, 12, top + 15, [
+      [0, lighten(cloth, 0.1)],
+      [1, darken(cloth, 0.3)],
+    ]);
+    ctx.beginPath();
+    ctx.rect(4, top + 6.5, 8, 8);
+    ctx.fill();
+    ctx.fillStyle = rgba(blood, 0.75);
+    ctx.beginPath();
+    ctx.ellipse(7.5, top + 11, 2.6, 1.7, 0.4, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = rgba(skin, 0.5);
+    ctx.fillRect(5, top + 12, 4, 1.2);
+  } else {
+    ctx.fillStyle = linear(ctx, 3.6, top + 6, 12, top + 15, [
+      [0, lighten(cloth, 0.14)],
+      [0.5, cloth],
+      [1, clothDark],
+    ]);
+    ctx.beginPath();
+    ctx.rect(3.8, top + 6.5, 8.4, 8);
+    ctx.fill();
+
+    ctx.fillStyle = rgba(blood, 0.82);
+    ctx.beginPath();
+    ctx.ellipse(6.2, top + 10.4, 1.8, 1.3, 0.5, 0, TAU);
+    ctx.ellipse(9.9, top + 8.7, 1.1, 0.9, -0.4, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = rgba(skin, 0.75);
+    ctx.beginPath();
+    ctx.moveTo(8.2, top + 13.4);
+    ctx.lineTo(11.6, top + 12.2);
+    ctx.lineTo(11.8, top + 14.4);
+    ctx.lineTo(8.6, top + 14.6);
+    ctx.closePath();
+    ctx.fill();
+
+    const hanging = runner ? 1.4 : 0.6;
+    ctx.fillStyle = linear(ctx, 3, top + 7, 5, top + 15, [
+      [0, lighten(cloth, 0.05)],
+      [1, darken(cloth, 0.2)],
+    ]);
+    ctx.beginPath();
+    ctx.rect(2.8, top + 7.2, 2, 7 + hanging - step * 0.6);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.rect(13.2, top + 7.2, 2, 7 + hanging + step * 0.6);
+    ctx.fill();
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.arc(3.8, top + 14.6 + hanging - step * 0.6, 1.05, 0, TAU);
+    ctx.arc(14.2, top + 14.6 + hanging + step * 0.6, 1.05, 0, TAU);
+    ctx.fill();
+
+    if (dir === 2 || dir === 3) {
+      const side = dir === 2 ? 1 : -1;
+      ctx.fillStyle = linear(ctx, cx + side * 3, top + 8, cx + side * 10, top + 10, [
+        [0, cloth],
+        [1, clothDark],
+      ]);
+      ctx.beginPath();
+      ctx.rect(side > 0 ? 11.4 : 2.2, top + 8.6, 4.4, 1.9);
+      ctx.fill();
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.arc(cx + side * 8.2, top + 9.5, 1.15, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  ctx.fillStyle = skinDark;
+  ctx.beginPath();
+  ctx.arc(cx - 1.4, top + 4.4, 3.7, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = linear(ctx, 5, top + 1, 11, top + 8, [
+    [0, lighten(skin, 0.12)],
+    [1, darken(skin, 0.12)],
+  ]);
+  ctx.beginPath();
+  ctx.ellipse(cx + 0.4, top + 4.4, 3.5, 3.3, 0.12, 0, TAU);
+  ctx.fill();
+
+  ctx.strokeStyle = "rgba(30,36,28,0.55)";
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(cx - 1.2, top + 1.6);
+  ctx.lineTo(cx - 0.2, top + 3.1);
+  ctx.moveTo(cx + 1.9, top + 1.8);
+  ctx.lineTo(cx + 0.8, top + 3);
+  ctx.stroke();
+
+  ctx.fillStyle = "#2a1a16";
+  if (dir === 0) {
+    ctx.beginPath();
+    ctx.arc(cx - 0.8, top + 4.9, 0.5, 0, TAU);
+    ctx.arc(cx + 1.7, top + 4.9, 0.5, 0, TAU);
+    ctx.fill();
+    ctx.fillRect(cx - 0.4, top + 6.4, 2.2, 0.7);
+    ctx.fillStyle = "#d8d2bd";
+    ctx.fillRect(cx + 0.1, top + 6.4, 0.5, 0.6);
+  } else if (dir === 2) {
+    ctx.beginPath();
+    ctx.arc(cx + 2.1, top + 4.9, 0.5, 0, TAU);
+    ctx.fill();
+    ctx.fillRect(cx + 1.2, top + 6.4, 1.4, 0.7);
+  } else if (dir === 3) {
+    ctx.beginPath();
+    ctx.arc(cx - 1.4, top + 4.9, 0.5, 0, TAU);
+    ctx.fill();
+    ctx.fillRect(cx - 2.2, top + 6.4, 1.4, 0.7);
+  }
+
+  if (runner) {
+    ctx.fillStyle = rgba(blood, 0.7);
+    ctx.beginPath();
+    ctx.ellipse(cx + 2.6, top + 2.2, 1.5, 0.9, 0.5, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function buildZombie(f: Factory, runner: boolean): Sprite[][] {
+  const dirs: Sprite[][] = [];
+  for (let dir = 0; dir < 4; dir++) {
+    const frames: Sprite[] = [];
+    for (let fr = 0; fr < 4; fr++) {
+      frames.push(sprite(f, 18, 23, (ctx) => drawZombie(ctx, dir, fr, runner)));
+    }
+    if (dir === 3) {
+      const mirrored: Sprite[] = [];
+      for (let fr = 0; fr < 4; fr++) {
+        const src = frames[fr] as Sprite;
+        mirrored.push(
+          sprite(f, 18, 23, (ctx) => {
+            ctx.save();
+            ctx.translate(18, 0);
+            ctx.scale(-1, 1);
+            ctx.drawImage(src.canvas, 0, 0, 18, 23);
+            ctx.restore();
+          }),
+        );
+      }
+      dirs.push(mirrored);
+    } else {
+      dirs.push(frames);
+    }
+  }
+  return dirs;
+}
+
+function makeCorpse(f: Factory): Sprite {
+  return sprite(f, 30, 16, (ctx) => {
+    ctx.fillStyle = "rgba(74,18,16,0.5)";
+    ctx.beginPath();
+    ctx.ellipse(15, 12, 12, 3.4, 0.08, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "rgba(58,16,14,0.55)";
+    ctx.beginPath();
+    ctx.ellipse(18, 12.4, 7, 2.2, 0, 0, TAU);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(15, 9);
+    ctx.rotate(-0.08);
+    ctx.fillStyle = "#3b4239";
+    ctx.beginPath();
+    ctx.ellipse(0, 1.5, 7.5, 3.2, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "#4b5544";
+    ctx.beginPath();
+    ctx.ellipse(-0.5, 0.6, 5.6, 2.5, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "rgba(120,35,30,0.7)";
+    ctx.beginPath();
+    ctx.ellipse(1.2, 1.2, 2.6, 1.2, 0.3, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "#8f9c7c";
+    ctx.beginPath();
+    ctx.arc(7.2, 0.2, 2.5, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "#77855f";
+    ctx.beginPath();
+    ctx.arc(7.8, -0.3, 2.1, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "#31382c";
+    ctx.fillRect(7.4, 0.4, 1.6, 0.6);
+    ctx.fillStyle = "#8f9c7c";
+    ctx.beginPath();
+    ctx.ellipse(-6.4, 2.6, 2.2, 1.1, 0.5, 0, TAU);
+    ctx.ellipse(-4.6, 3.4, 2.4, 1, 0.9, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
 function makeShadow(f: Factory): Sprite {
   return sprite(f, 48, 24, (ctx) => {
     ctx.save();
@@ -1190,6 +1416,9 @@ export interface Art {
   backpacks: Sprite[];
   lockers: Sprite[];
   player: Sprite[][];
+  zombie: Sprite[][];
+  runner: Sprite[][];
+  corpse: Sprite;
   shadow: Sprite;
   edge: Sprite[][];
 }
@@ -1229,6 +1458,9 @@ export function buildArt(f: Factory): Art {
     backpacks: [makeBackpack(f, 0), makeBackpack(f, 1)],
     lockers: [makeLocker(f)],
     player: buildPlayer(f),
+    zombie: buildZombie(f, false),
+    runner: buildZombie(f, true),
+    corpse: makeCorpse(f),
     shadow: makeShadow(f),
     edge,
   };

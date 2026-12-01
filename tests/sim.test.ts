@@ -29,6 +29,14 @@ import {
 import { parseSave, restore, serialize } from "../src/sim/save";
 import { BIOME } from "../src/sim/biomes";
 import { ITEMS, rollLoot, type ContainerKind } from "../src/sim/loot";
+import {
+  aliveZombies,
+  damagePlayer,
+  MELEE_DAMAGE,
+  PLAYER_MAX_HP,
+  spawnZombie,
+  useBandage,
+} from "../src/sim/combat";
 
 const SEEDS = [20261130, 12345, 777, 424242, 8, 99];
 
@@ -174,6 +182,7 @@ describe("movement", () => {
     for (const seed of [3, 55, 777]) {
       const w = generateWorld(seed);
       const s = createState(w);
+      s.spawnTimer = 1e9;
       const rnd = mulberry32(seed ^ 0xabcdef);
       for (let i = 0; i < 6000; i++) {
         const inp: InputState = {
@@ -182,6 +191,7 @@ describe("movement", () => {
           left: rnd() < 0.3,
           right: rnd() < 0.3,
           sprint: rnd() < 0.4,
+          attack: false,
         };
         step(s, w, inp);
         expect(Number.isFinite(s.player.x)).toBe(true);
@@ -196,6 +206,7 @@ describe("movement", () => {
   it("keeps the clock inside a day and advances days", () => {
     const w = generateWorld(8);
     const s = createState(w);
+    s.spawnTimer = 1e9;
     const ticksPerDay = Math.round((24 * 60) / (SIM_DT * GAME_MIN_PER_SEC));
     for (let i = 0; i < ticksPerDay * 2 + 10; i++) step(s, w, emptyInput());
     expect(s.clock).toBeGreaterThanOrEqual(0);
@@ -250,6 +261,7 @@ describe("loot and inventory", () => {
   it("counts inventory safely", () => {
     const w = generateWorld(7);
     const s = createState(w);
+    s.inventory = {};
     addItem(s, "scrap", 3);
     addItem(s, "scrap", 2);
     addItem(s, "waterBottle", -4);
@@ -313,17 +325,40 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(2);
+    expect(sv!.v).toBe(3);
     expect(sv!.inventory).toEqual([]);
     expect(sv!.looted).toEqual([]);
     expect(sv!.discovered).toEqual([]);
     expect(sv!.player.x).toBe(100);
+    expect(sv!.player.hp).toBe(PLAYER_MAX_HP);
+    expect(sv!.kills).toBe(0);
+  });
+
+  it("migrates a v2 save with full health", () => {
+    const raw = JSON.stringify({
+      v: 2,
+      seed: 42,
+      ticks: 120,
+      clock: 600,
+      day: 2,
+      player: { x: 100, y: 200, dir: 2, anim: 3 },
+      inventory: [["scrap", 2]],
+      looted: [1],
+      discovered: [0],
+    });
+    const sv = parseSave(raw);
+    expect(sv).not.toBeNull();
+    expect(sv!.v).toBe(3);
+    expect(sv!.player.hp).toBe(PLAYER_MAX_HP);
+    expect(sv!.kills).toBe(0);
+    expect(sv!.inventory).toEqual([["scrap", 2]]);
   });
 
   it("rejects junk and clamps bad numbers", () => {
     expect(parseSave(null)).toBeNull();
     expect(parseSave("not json")).toBeNull();
     expect(parseSave('{"v":3}')).toBeNull();
+    expect(parseSave('{"v":4}')).toBeNull();
     expect(parseSave('{"v":2}')).toBeNull();
     const bad = parseSave(
       JSON.stringify({
@@ -348,11 +383,14 @@ describe("saves", () => {
     expect(bad!.inventory).toEqual([["scrap", 4], ["wood", 2]]);
     expect(bad!.looted).toEqual([1, 2]);
     expect(bad!.discovered).toEqual([0]);
+    expect(bad!.kills).toBe(0);
+    expect(bad!.player.hp).toBe(PLAYER_MAX_HP);
   });
 
   it("simulates a long run without corruption", () => {
     const w = generateWorld(5150);
     const s = createState(w);
+    s.spawnTimer = 1e9;
     const rnd = mulberry32(9);
     for (let i = 0; i < 20000; i++) {
       const inp: InputState = {
@@ -361,6 +399,7 @@ describe("saves", () => {
         left: rnd() < 0.25,
         right: rnd() < 0.25,
         sprint: rnd() < 0.3,
+        attack: false,
       };
       step(s, w, inp);
     }
@@ -368,6 +407,149 @@ describe("saves", () => {
     expect(Number.isFinite(s.clock)).toBe(true);
     expect(Number.isFinite(s.player.anim)).toBe(true);
     expect(SIM_DT * 20000).toBeCloseTo(666.67, 1);
-    expect(Object.keys(s.inventory).length).toBe(0);
+    expect(Object.keys(s.inventory).length).toBe(1);
+    expect(s.inventory.bandage).toBe(2);
+  });
+});
+
+describe("infected and combat", () => {
+  const attackInput = (): InputState => ({ ...emptyInput(), attack: true });
+
+  it("takes two melee hits to down a walker", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.player.dir = 2;
+    const z = spawnZombie(s, w, s.player.x + 20, s.player.y, "walker");
+    expect(z.hp).toBe(66);
+    expect(z.dead).toBe(false);
+
+    step(s, w, attackInput());
+    expect(z.hp).toBe(66 - MELEE_DAMAGE);
+    expect(s.kills).toBe(0);
+    expect(s.player.attackT).toBeGreaterThan(0);
+
+    step(s, w, attackInput());
+    expect(z.hp).toBe(66 - MELEE_DAMAGE);
+
+    for (let i = 0; i < 16; i++) step(s, w, emptyInput());
+    step(s, w, attackInput());
+    expect(z.dead).toBe(true);
+    expect(s.kills).toBe(1);
+    expect(aliveZombies(s)).toBe(0);
+  });
+
+  it("only hits infected the player is facing", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.player.dir = 2;
+    const behind = spawnZombie(s, w, s.player.x - 20, s.player.y, "walker");
+    step(s, w, attackInput());
+    expect(behind.hp).toBe(66);
+  });
+
+  it("hurts the player, then kills at zero health", () => {
+    const w = generateWorld(55);
+    const s = createState(w);
+    expect(s.player.hp).toBe(PLAYER_MAX_HP);
+    expect(damagePlayer(s, 25, s.player.x + 10, s.player.y)).toBe(true);
+    expect(s.player.hp).toBe(75);
+    expect(s.player.iframe).toBeGreaterThan(0);
+    expect(damagePlayer(s, 25, s.player.x + 10, s.player.y)).toBe(false);
+    expect(s.player.hp).toBe(75);
+
+    s.player.iframe = 0;
+    expect(damagePlayer(s, 999, s.player.x + 10, s.player.y)).toBe(true);
+    expect(s.player.hp).toBe(0);
+    expect(s.dead).toBe(true);
+    const ticks = s.ticks;
+    step(s, w, emptyInput());
+    expect(s.ticks).toBe(ticks);
+  });
+
+  it("bandages heal and get used up", () => {
+    const w = generateWorld(7);
+    const s = createState(w);
+    expect(s.inventory.bandage).toBe(2);
+    expect(useBandage(s)).toBe(false);
+    s.player.hp = 40;
+    expect(useBandage(s)).toBe(true);
+    expect(s.player.hp).toBe(68);
+    expect(s.inventory.bandage).toBe(1);
+    expect(useBandage(s)).toBe(true);
+    expect(s.player.hp).toBe(96);
+    expect(s.inventory.bandage).toBeUndefined();
+    expect(useBandage(s)).toBe(false);
+    expect(s.player.hp).toBe(96);
+  });
+
+  it("keeps every infected on walkable ground", () => {
+    const w = generateWorld(424242);
+    const s = createState(w);
+    s.player.maxHp = 1e9;
+    s.player.hp = 1e9;
+    const rnd = mulberry32(77);
+    for (let i = 0; i < 1200; i++) {
+      step(s, w, {
+        up: rnd() < 0.2,
+        down: rnd() < 0.2,
+        left: rnd() < 0.2,
+        right: rnd() < 0.2,
+        sprint: rnd() < 0.2,
+        attack: rnd() < 0.5,
+      });
+      for (const z of s.zombies) {
+        if (z.dead) continue;
+        expect(Number.isFinite(z.x)).toBe(true);
+        expect(Number.isFinite(z.y)).toBe(true);
+        expect(blockedAt(w, z.x, z.y)).toBe(false);
+      }
+    }
+    expect(s.zombies.length).toBeGreaterThan(0);
+  });
+
+  it("spawns the same infected for the same seed and inputs", () => {
+    const run = (): string => {
+      const w = generateWorld(777);
+      const s = createState(w);
+      s.player.maxHp = 1e9;
+      s.player.hp = 1e9;
+      for (let i = 0; i < 600; i++) step(s, w, emptyInput());
+      return JSON.stringify(
+        s.zombies.map((z) => [z.id, z.kind, Math.round(z.x), Math.round(z.y), z.state, z.hp]),
+      );
+    };
+    expect(run()).toBe(run());
+  });
+
+  it("puts more infected out at night", () => {
+    const count = (clock: number): number => {
+      const w = generateWorld(20261130);
+      const s = createState(w);
+      s.clock = clock;
+      s.player.maxHp = 1e9;
+      s.player.hp = 1e9;
+      for (let i = 0; i < 900; i++) step(s, w, emptyInput());
+      return aliveZombies(s);
+    };
+    const day = count(13 * 60);
+    const night = count(1 * 60);
+    expect(day).toBeGreaterThan(0);
+    expect(night).toBeGreaterThan(day);
+  });
+
+  it("keeps the killed count and health across a save", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    s.player.hp = 61;
+    s.kills = 4;
+    const raw = serialize(s, w);
+    const parsed = parseSave(raw);
+    expect(parsed).not.toBeNull();
+    const w2 = generateWorld(99);
+    const s2 = createState(w2);
+    restore(s2, w2, parsed!);
+    expect(s2.player.hp).toBe(61);
+    expect(s2.kills).toBe(4);
+    expect(serialize(s2, w2)).toBe(raw);
   });
 });

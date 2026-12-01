@@ -31,6 +31,12 @@
       #readout .row1 { display: flex; gap: 6px; align-items: baseline; }
       #biome { font-weight: 600; color: #e9e2cf; letter-spacing: 0.02em; }
 
+      #vitals { position: absolute; left: 14px; bottom: 44px; display: flex; flex-direction: column; gap: 4px; padding: 6px 9px; }
+      #hprow { display: flex; gap: 6px; align-items: center; }
+      #hpbar { width: 92px; height: 7px; border-radius: 4px; background: rgba(232,226,212,0.16); overflow: hidden; }
+      #hpfill { display: block; height: 100%; width: 100%; background: #7fae62; transition: width .18s linear, background .2s linear; }
+      #hpnum { font-size: 11px; font-variant-numeric: tabular-nums; color: #ece6d8; min-width: 20px; text-align: right; }
+
       #stats { position: absolute; left: 14px; bottom: 12px; display: flex; gap: 10px; align-items: center; font-size: 11px; }
       #stats .stat { display: flex; gap: 4px; align-items: baseline; }
       #stats .k { color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; font-size: 9.5px; }
@@ -86,6 +92,31 @@
       .loot-title { font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
       .loot-row { font-size: 12.5px; color: #ece6d8; line-height: 1.5; }
 
+      #actions { position: absolute; right: 16px; bottom: 46px; display: none; flex-direction: column; gap: 10px; align-items: flex-end; }
+      #actions button {
+        pointer-events: auto; cursor: pointer; font: inherit; color: #1a1a12;
+        background: rgba(240,196,99,0.94); border: none; border-radius: 50%;
+        width: 62px; height: 62px; font-size: 13px; font-weight: 700; letter-spacing: 0.01em;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.4); touch-action: none;
+      }
+      #actions #healbtn { width: 52px; height: 52px; font-size: 12px; background: rgba(232,226,212,0.9); }
+      #actions button:active { transform: scale(0.94); }
+      @media (hover: none) and (pointer: coarse) { #actions { display: flex; } }
+
+      #death {
+        position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center;
+        background: rgba(8, 10, 9, 0.78); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+      }
+      #death[hidden] { display: none; }
+      #deathcard { text-align: center; padding: 26px 30px; border: 1px solid rgba(232,226,212,0.16); border-radius: 12px; background: rgba(13,17,16,0.9); max-width: 320px; }
+      #deathtitle { font-size: 26px; font-weight: 600; letter-spacing: 0.03em; color: #e8b9ad; }
+      #deathsub { margin-top: 6px; font-size: 12.5px; color: var(--dim); line-height: 1.6; }
+      #retry {
+        margin-top: 16px; pointer-events: auto; cursor: pointer; font: inherit; color: #1a1a12;
+        background: var(--accent); border: none; border-radius: 8px; padding: 9px 18px;
+        font-size: 13px; font-weight: 600;
+      }
+
       #diag { position: absolute; left: 14px; top: 50%; font-size: 10.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
       #boot {
         position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -98,6 +129,7 @@
         .panel { font-size: 11px; }
         #banner-title { font-size: 17px; }
         #stats { font-size: 10px; }
+        #hpbar { width: 74px; }
         #readout { min-width: 96px; }
         #sys { gap: 6px; }
       }
@@ -112,8 +144,13 @@
         <div class="dim" id="coords">0, 0</div>
       </div>
 
+      <div class="panel" id="vitals">
+        <div id="hprow"><span class="k">HP</span><div id="hpbar"><i id="hpfill"></i></div><span id="hpnum">100</span></div>
+      </div>
+
       <div class="panel" id="stats">
         <div class="stat"><span class="k">Bag</span><span class="v" id="inv">0</span></div>
+        <div class="stat"><span class="k">Kills</span><span class="v" id="kills">0</span></div>
         <div class="stat"><span class="k">Sites</span><span class="v" id="poi">0/0</span></div>
       </div>
 
@@ -124,7 +161,12 @@
 
       <div id="promptwrap">
         <button id="prompt" type="button" hidden><span id="prompt-label">Search supply crate</span></button>
-        <div id="hint"><em>WASD</em> move <span class="dim">&middot;</span> <em>Shift</em> sprint <span class="dim">&middot;</span> <em>E</em> search <span class="dim">&middot;</span> drag on touch</div>
+        <div id="hint"><em>WASD</em> move <span class="dim">&middot;</span> <em>Shift</em> sprint <span class="dim">&middot;</span> <em>Space</em> attack <span class="dim">&middot;</span> <em>E</em> search <span class="dim">&middot;</span> <em>Q</em> bandage</div>
+      </div>
+
+      <div id="actions">
+        <button id="healbtn" type="button">Bandage</button>
+        <button id="attackbtn" type="button">Attack</button>
       </div>
 
       <div id="banner" hidden><div id="banner-title"></div><div id="banner-sub"></div></div>
@@ -132,6 +174,13 @@
       <div id="loot" hidden></div>
 
       <div id="diag" hidden>boot</div>
+    </div>
+    <div id="death" hidden>
+      <div id="deathcard">
+        <div id="deathtitle">You died</div>
+        <div id="deathsub">The infected got you. Every run starts again from nothing.</div>
+        <button id="retry" type="button">New run</button>
+      </div>
     </div>
     <div id="boot">surviving landscape</div>
     <script type="module" src="/src/game/main.ts"></script>

@@ -90,7 +90,7 @@ if (api) {
   const lootRows = lootEl ? lootEl.querySelectorAll(".loot-row").length : 0;
   let savedInv = null;
   try {
-    const raw = window.localStorage.getItem("minidaiz.save.v2");
+    const raw = window.localStorage.getItem("minidaiz.save.v3");
     savedInv = raw ? JSON.parse(raw).inventory.length : null;
   } catch {
     savedInv = "blocked";
@@ -110,18 +110,92 @@ if (api) {
   };
 }
 
-const seedBefore = hud.seed;
+const seedBefore = doc.getElementById("seed")?.textContent ?? "";
+
+let combat = null;
+if (api) {
+  api.face(2);
+  const hpBefore = api.state.player.hp;
+  api.damage(30);
+  const hpAfter = api.state.player.hp;
+  api.give("bandage", 2);
+  api.heal();
+  const hpHealed = api.state.player.hp;
+
+  api.spawnZombie(api.state.player.x + 20, api.state.player.y, "walker");
+  for (let i = 0; i < 6; i++) {
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: " " }));
+    await wait(120);
+    window.dispatchEvent(new window.KeyboardEvent("keyup", { key: " " }));
+    await wait(380);
+  }
+  await wait(400);
+  combat = {
+    hpBefore,
+    hpAfter,
+    hpHealed,
+    kills: api.state.kills,
+    alive: api.aliveZombies(),
+    corpses: api.zombies().filter((z) => z.dead).length,
+    hpDom: doc.getElementById("hpnum")?.textContent ?? "",
+    killsDom: doc.getElementById("kills")?.textContent ?? "",
+  };
+}
+
+let death = null;
+if (api) {
+  const seedAtDeath = doc.getElementById("seed")?.textContent ?? "";
+  api.kill();
+  await wait(400);
+  const deathEl = doc.getElementById("death");
+  const deathVisible = deathEl ? !deathEl.hidden : null;
+  let saveCleared = null;
+  try {
+    saveCleared = window.localStorage.getItem("minidaiz.save.v3") === null;
+  } catch {
+    saveCleared = "blocked";
+  }
+  doc.getElementById("retry")?.click();
+  await wait(500);
+  death = {
+    deathVisible,
+    saveCleared,
+    deathHiddenAfterRetry: deathEl ? deathEl.hidden : null,
+    seedChanged: seedAtDeath !== (doc.getElementById("seed")?.textContent ?? ""),
+    hpAfterRetry: api.state.player.hp,
+    killsAfterRetry: api.state.kills,
+  };
+}
+
 doc.getElementById("newrun")?.click();
 await wait(400);
 const seedAfter = doc.getElementById("seed")?.textContent ?? "";
 
 let saved = null;
 try {
-  const raw = window.localStorage.getItem("minidaiz.save.v2");
+  const raw = window.localStorage.getItem("minidaiz.save.v3");
   saved = raw ? JSON.parse(raw) : null;
 } catch {
   saved = "blocked";
 }
+
+const combatOk =
+  !!combat &&
+  combat.hpAfter === 70 &&
+  combat.hpHealed > combat.hpAfter &&
+  combat.kills >= 1 &&
+  combat.corpses >= 1 &&
+  combat.hpDom !== "" &&
+  combat.killsDom === String(combat.kills);
+
+const deathOk =
+  !!death &&
+  death.deathVisible === true &&
+  death.saveCleared === true &&
+  death.deathHiddenAfterRetry === true &&
+  death.seedChanged === true &&
+  death.hpAfterRetry === 100 &&
+  death.killsAfterRetry === 0;
 
 const lootOk =
   !!lootFlow &&
@@ -134,7 +208,13 @@ const lootOk =
   lootFlow.reSearchToast === "Already searched";
 
 const out = {
-  ok: diag.startsWith("running") && errors.length === 0 && interactToast === "Nothing to search here" && lootOk,
+  ok:
+    diag.startsWith("running") &&
+    errors.length === 0 &&
+    interactToast === "Nothing to search here" &&
+    lootOk &&
+    combatOk &&
+    deathOk,
   diag,
   canvas: `${w}x${h}`,
   errors: errors.slice(0, 5),
@@ -142,8 +222,16 @@ const out = {
   edgePixels: edges,
   softEdgeRatio: edges ? +(soft / edges).toFixed(3) : null,
   hud,
+  hudAfterCombat: {
+    hp: doc.getElementById("hpnum")?.textContent ?? "",
+    kills: doc.getElementById("kills")?.textContent ?? "",
+  },
   interactToast,
   lootFlow,
+  combat,
+  combatOk,
+  death,
+  deathOk,
   newRunWorks: seedBefore !== seedAfter && seedAfter.startsWith("seed "),
   savedVersion: saved && saved !== "blocked" ? saved.v : saved,
   savedShape: saved && saved !== "blocked"
@@ -152,6 +240,8 @@ const out = {
         hasInventory: Array.isArray(saved.inventory),
         hasLooted: Array.isArray(saved.looted),
         hasDiscovered: Array.isArray(saved.discovered),
+        hasHp: typeof saved.player?.hp === "number",
+        hasKills: typeof saved.kills === "number",
       }
     : null,
 };

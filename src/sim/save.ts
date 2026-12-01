@@ -1,30 +1,32 @@
 import type { GameState, Dir } from "./sim";
 import { walkableNear, WORLD_PX, type World } from "./world";
 
-export const SAVE_KEY = "minidaiz.save.v2";
-export const LEGACY_KEY = "minidaiz.save.v1";
-export const SAVE_VERSION = 2;
+export const SAVE_KEY = "minidaiz.save.v3";
+export const LEGACY_KEYS = ["minidaiz.save.v2", "minidaiz.save.v1"] as const;
+export const SAVE_VERSION = 3;
 
-export interface SaveV2 {
-  v: 2;
+export interface SaveV3 {
+  v: 3;
   seed: number;
   ticks: number;
   clock: number;
   day: number;
-  player: { x: number; y: number; dir: Dir; anim: number };
+  player: { x: number; y: number; dir: Dir; anim: number; hp: number };
+  kills: number;
   inventory: Array<[string, number]>;
   looted: number[];
   discovered: number[];
 }
 
 export function serialize(s: GameState, w: World): string {
-  const sv: SaveV2 = {
+  const sv: SaveV3 = {
     v: SAVE_VERSION,
     seed: s.seed,
     ticks: s.ticks,
     clock: s.clock,
     day: s.day,
-    player: { x: s.player.x, y: s.player.y, dir: s.player.dir, anim: s.player.anim },
+    player: { x: s.player.x, y: s.player.y, dir: s.player.dir, anim: s.player.anim, hp: s.player.hp },
+    kills: s.kills,
     inventory: Object.keys(s.inventory)
       .filter((k) => (s.inventory[k] as number) > 0)
       .map((k) => [k, Math.floor(s.inventory[k] as number)] as [string, number]),
@@ -36,16 +38,18 @@ export function serialize(s: GameState, w: World): string {
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-function readPlayer(p: unknown): SaveV2["player"] | null {
+function readPlayer(p: unknown): SaveV3["player"] | null {
   if (!p || typeof p !== "object") return null;
   const pp = p as Record<string, unknown>;
   if (!finite(pp.x) || !finite(pp.y) || !finite(pp.anim)) return null;
   const dir = pp.dir === 0 || pp.dir === 1 || pp.dir === 2 || pp.dir === 3 ? pp.dir : 0;
+  const hp = finite(pp.hp) ? Math.min(100, Math.max(1, pp.hp)) : 100;
   return {
     x: Math.min(WORLD_PX - 8, Math.max(8, pp.x)),
     y: Math.min(WORLD_PX - 2, Math.max(8, pp.y)),
     dir: dir as Dir,
     anim: pp.anim,
+    hp,
   };
 }
 
@@ -72,7 +76,7 @@ function readIds(raw: unknown): number[] {
   return out;
 }
 
-export function parseSave(raw: string | null): SaveV2 | null {
+export function parseSave(raw: string | null): SaveV3 | null {
   if (!raw) return null;
   let data: unknown;
   try {
@@ -93,19 +97,31 @@ export function parseSave(raw: string | null): SaveV2 | null {
     player,
   };
   if (d.v === 1) {
-    return { v: SAVE_VERSION, ...base, inventory: [], looted: [], discovered: [] };
+    return { v: SAVE_VERSION, ...base, kills: 0, inventory: [], looted: [], discovered: [] };
+  }
+  if (d.v === 2) {
+    return {
+      v: SAVE_VERSION,
+      ...base,
+      kills: 0,
+      inventory: readInventory(d.inventory),
+      looted: readIds(d.looted),
+      discovered: readIds(d.discovered),
+    };
   }
   if (d.v !== SAVE_VERSION) return null;
+  const kills = finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0;
   return {
     v: SAVE_VERSION,
     ...base,
+    kills,
     inventory: readInventory(d.inventory),
     looted: readIds(d.looted),
     discovered: readIds(d.discovered),
   };
 }
 
-export function restore(s: GameState, w: World, sv: SaveV2): void {
+export function restore(s: GameState, w: World, sv: SaveV3): void {
   s.seed = sv.seed;
   s.ticks = sv.ticks;
   s.clock = sv.clock;
@@ -114,6 +130,9 @@ export function restore(s: GameState, w: World, sv: SaveV2): void {
   s.player.y = sv.player.y;
   s.player.dir = sv.player.dir;
   s.player.anim = sv.player.anim;
+  s.player.hp = Math.min(s.player.maxHp, Math.max(1, sv.player.hp));
+  s.kills = sv.kills;
+  s.dead = false;
   const safe = walkableNear(w, s.player.x, s.player.y);
   s.player.x = safe.x;
   s.player.y = safe.y;

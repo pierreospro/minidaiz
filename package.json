@@ -10,7 +10,8 @@
     "test": "vitest run",
     "frame": "esbuild tools/frame.ts --bundle --platform=node --format=esm --outfile=.tmp/frame.mjs --external:canvas --log-level=warning && node .tmp/frame.mjs",
     "smoke": "node tools/smoke.mjs",
-    "stats": "esbuild tools/worldstats.ts --bundle --platform=node --format=esm --outfile=.tmp/worldstats.mjs --log-level=warning && node .tmp/worldstats.mjs"
+    "stats": "esbuild tools/worldstats.ts --bundle --platform=node --format=esm --outfile=.tmp/worldstats.mjs --log-level=warning && node .tmp/worldstats.mjs",
+    "vischeck": "esbuild tools/vischeck.ts --bundle --platform=node --format=esm --outfile=.tmp/vischeck.mjs --external:canvas --log-level=warning && node .tmp/vischeck.mjs"
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",
