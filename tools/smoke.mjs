@@ -491,12 +491,28 @@ await wait(80);
 const mobileMoreOpen = mobileDoc.getElementById("more")?.classList.contains("show") ?? false;
 mobileDom.window.dispatchEvent(new mobileDom.window.KeyboardEvent("keydown", { key: "Escape" }));
 await wait(40);
+let mobilePromptSearch = false;
+const mobileApi = mobileDom.window.__minidaiz;
+if (mobileApi) {
+  const target = mobileApi.containers().find((c) => !c.looted);
+  if (target) {
+    mobileApi.teleport(target.x, target.y);
+    await wait(250);
+    const prompt = mobileDoc.getElementById("prompt");
+    const promptShown = prompt ? !prompt.hidden : false;
+    prompt?.dispatchEvent(pointerDown());
+    await wait(320);
+    const looted = mobileApi.containers().find((c) => c.i === target.i)?.looted ?? false;
+    mobilePromptSearch = promptShown && looted;
+  }
+}
 const mobile = {
   diag: mobileDiag,
   canvas: mobileCanvas ? `${mobileCanvas.width}x${mobileCanvas.height}` : null,
   quickButtons: mobileDoc.querySelectorAll("#quickbar button").length,
   bagOpen: mobileBagOpen,
   moreOpen: mobileMoreOpen,
+  promptSearch: mobilePromptSearch,
   errors: mobileErrors.slice(0, 5),
 };
 const mobileOk =
@@ -505,6 +521,7 @@ const mobileOk =
   mobile.quickButtons === 5 &&
   mobileBagOpen === true &&
   mobileMoreOpen === true &&
+  mobilePromptSearch === true &&
   mobileErrors.length === 0;
 
 const out = {

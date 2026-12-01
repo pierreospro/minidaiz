@@ -1022,12 +1022,12 @@ function start(ctx: CanvasRenderingContext2D): void {
     });
   }
 
-  if (interactBtn) {
-    interactBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      tryInteract();
-    });
-  }
+  const onInteract = (e: Event): void => {
+    e.preventDefault();
+    tryInteract();
+  };
+  if (promptEl) promptEl.addEventListener("pointerdown", onInteract);
+  if (interactBtn) interactBtn.addEventListener("click", onInteract);
 
   function wireUse(btn: HTMLButtonElement | null, what: "eat" | "drink" | "bandage" | "meds"): void {
     if (!btn) return;
