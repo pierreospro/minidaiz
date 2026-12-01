@@ -213,6 +213,7 @@ describe("world generation", () => {
       const towns = w.pois.filter((p) => p.kind === "town");
       expect(towns.length).toBeGreaterThanOrEqual(3);
       expect(w.buildings.length).toBeGreaterThanOrEqual(towns.length * 5);
+      expect(w.props.some((p) => p.kind === "well")).toBe(true);
       for (const b of w.buildings) {
         const dtx = Math.floor(b.doorX / TILE);
         const dty = Math.floor(b.doorY / TILE);

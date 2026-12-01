@@ -693,6 +693,7 @@ export function generateWorld(seed: number): World {
     addContainer("crate", tx + 15, ty);
     addContainer("crate", tx - 2, ty + 2, "generic", 2);
     addContainer("barrel", tx + 3, ty - 2, "generic", 1);
+    addProp("well", tx, ty + 1, 0);
     markPoiArea(tx, ty, POI_RADIUS.town + 2);
 
     pois.push({

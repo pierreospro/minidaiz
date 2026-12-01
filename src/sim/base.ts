@@ -101,6 +101,7 @@ const GATHER: Partial<Record<Prop["kind"], { id: string; min: number; max: numbe
   log: { id: "wood", min: 2, max: 3, label: "Break log" },
   rock: { id: "scrap", min: 1, max: 2, label: "Mine rock" },
   bush: { id: "berries", min: 1, max: 3, label: "Gather berries" },
+  well: { id: "water", min: 2, max: 3, label: "Draw water from well" },
 };
 
 export function gatherableAt(s: GameState, w: World): number {
