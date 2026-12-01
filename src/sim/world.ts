@@ -144,10 +144,32 @@ export interface World {
   biome: Uint8Array;
   blocked: Uint8Array;
   props: Prop[];
+  fires: Prop[];
+  soft: Prop[];
+  propGrid: number[][];
   containers: Container[];
   pois: Poi[];
   buildings: Building[];
   spawn: { x: number; y: number };
+}
+
+export const PROP_CELL_TILES = 4;
+const PROP_GRID = Math.ceil(WORLD_TILES / PROP_CELL_TILES);
+
+export function nearbyPropIndices(w: World, x: number, y: number, radius: number): number[] {
+  const out: number[] = [];
+  const cellPx = TILE * PROP_CELL_TILES;
+  const mid = Math.ceil(radius / cellPx);
+  const gx = Math.max(0, Math.min(PROP_GRID - 1, Math.floor(x / cellPx)));
+  const gy = Math.max(0, Math.min(PROP_GRID - 1, Math.floor(y / cellPx)));
+  for (let cy = Math.max(0, gy - mid); cy <= Math.min(PROP_GRID - 1, gy + mid); cy++) {
+    for (let cx = Math.max(0, gx - mid); cx <= Math.min(PROP_GRID - 1, gx + mid); cx++) {
+      const cell = w.propGrid[cy * PROP_GRID + cx];
+      if (!cell) continue;
+      for (const i of cell) out.push(i);
+    }
+  }
+  return out;
 }
 
 const POI_NAME: Record<PoiKind, string> = {
@@ -398,7 +420,22 @@ export function generateWorld(seed: number): World {
   const containers: Container[] = [];
   const pois: Poi[] = [];
   const buildings: Building[] = [];
+  const poiMask = new Uint8Array(WORLD_TILES * WORLD_TILES);
   let nextContainerId = 0;
+
+  const markPoiArea = (tx: number, ty: number, r: number): void => {
+    const r2 = r * r;
+    for (let dy = -r; dy <= r; dy++) {
+      const y = ty + dy;
+      if (y < 0 || y >= WORLD_TILES) continue;
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dy * dy > r2) continue;
+        const x = tx + dx;
+        if (x < 0 || x >= WORLD_TILES) continue;
+        poiMask[y * WORLD_TILES + x] = 1;
+      }
+    }
+  };
 
   const block = (tx: number, ty: number, on: boolean): void => {
     if (tx < 0 || ty < 0 || tx >= WORLD_TILES || ty >= WORLD_TILES) return;
@@ -499,6 +536,7 @@ export function generateWorld(seed: number): World {
       addContainer(cKind, tx + dx, ty + dy);
     }
 
+    markPoiArea(tx, ty, r + 2);
     const sameKind = pois.filter((p) => p.kind === kind).length;
     const name = sameKind === 0 ? POI_NAME[kind] : `${POI_NAME[kind]} ${sameKind + 1}`;
     pois.push({
@@ -655,6 +693,7 @@ export function generateWorld(seed: number): World {
     addContainer("crate", tx + 15, ty);
     addContainer("crate", tx - 2, ty + 2, "generic", 2);
     addContainer("barrel", tx + 3, ty - 2, "generic", 1);
+    markPoiArea(tx, ty, POI_RADIUS.town + 2);
 
     pois.push({
       id: pois.length,
@@ -667,7 +706,7 @@ export function generateWorld(seed: number): World {
     });
   };
 
-  const RURAL_POIS = 44;
+  const RURAL_POIS = 56;
   const CELL = 64;
   const candidates: Array<{ tx: number; ty: number; order: number }> = [];
   for (let gy = 0; gy * CELL < WORLD_TILES; gy++) {
@@ -706,7 +745,7 @@ export function generateWorld(seed: number): World {
   ];
   let townsPlaced = 0;
   for (const [dx, dy, name] of TOWN_ANCHORS) {
-    if (townsPlaced >= 5) break;
+    if (townsPlaced >= 6) break;
     const tx = cx + dx;
     const ty = cy + dy;
     if (tx < 40 || ty < 40 || tx >= WORLD_TILES - 40 || ty >= WORLD_TILES - 40) continue;
@@ -747,17 +786,7 @@ export function generateWorld(seed: number): World {
     addContainer("car", tx, y);
   }
 
-  const nearPoi = (x: number, y: number): boolean => {
-    for (const p of pois) {
-      const px = Math.floor(p.x / TILE);
-      const py = Math.floor(p.y / TILE);
-      const rr = p.r + 2;
-      const dx = x - px;
-      const dy = y - py;
-      if (dx * dx + dy * dy <= rr * rr) return true;
-    }
-    return false;
-  };
+  const nearPoi = (x: number, y: number): boolean => poiMask[y * WORLD_TILES + x] === 1;
 
   for (let y = 2; y < WORLD_TILES - 2; y++) {
     for (let x = 2; x < WORLD_TILES - 2; x++) {
@@ -817,12 +846,26 @@ export function generateWorld(seed: number): World {
   props.sort((a, b) => a.y - b.y || a.x - b.x);
   containers.sort((a, b) => a.y - b.y || a.x - b.x);
 
+  const propGrid: number[][] = Array.from({ length: PROP_GRID * PROP_GRID }, () => []);
+  const cellPx = TILE * PROP_CELL_TILES;
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i]!;
+    const gx = Math.max(0, Math.min(PROP_GRID - 1, Math.floor(p.x / cellPx)));
+    const gy = Math.max(0, Math.min(PROP_GRID - 1, Math.floor(p.y / cellPx)));
+    propGrid[gy * PROP_GRID + gx]!.push(i);
+  }
+  const fires = props.filter((p) => p.kind === "fire");
+  const soft = props.filter((p) => p.kind === "fire" || p.kind === "bush" || p.kind === "flower" || p.kind === "reed");
+
   return {
     seed,
     tiles,
     biome,
     blocked,
     props,
+    fires,
+    soft,
+    propGrid,
     containers,
     pois,
     buildings,

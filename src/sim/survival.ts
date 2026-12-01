@@ -48,8 +48,7 @@ export function weatherAt(seed: number, day: number): "clear" | "rain" | "fog" {
 
 export function fireNear(s: GameState, w: World, radius = 92): boolean {
   const r2 = radius * radius;
-  for (const p of w.props) {
-    if (p.kind !== "fire") continue;
+  for (const p of w.fires) {
     const dx = p.x - s.player.x;
     const dy = p.y - s.player.y;
     if (dx * dx + dy * dy <= r2) return true;

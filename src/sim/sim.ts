@@ -278,6 +278,19 @@ export function step(s: GameState, w: World, inp: InputState): void {
     const ny = s.player.y + dy * speed * SIM_DT;
     if (!blockedAt(w, nx, s.player.y)) s.player.x = nx;
     if (!blockedAt(w, s.player.x, ny)) s.player.y = ny;
+    if (s.ticks % 9 === 0) {
+      if (s.particles.length >= 170) s.particles.shift();
+      s.particles.push({
+        x: s.player.x - dx * 4,
+        y: s.player.y + 1,
+        vx: -dx * 7,
+        vy: -dy * 7 - 3,
+        life: 0.28,
+        max: 0.28,
+        size: 0.7,
+        kind: "dust",
+      });
+    }
   }
   updateVehicle(s, w, SIM_DT, inp.up, inp.down, inp.left, inp.right);
 

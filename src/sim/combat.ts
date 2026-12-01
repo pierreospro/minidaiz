@@ -347,11 +347,7 @@ function gunshot(s: GameState, w: World): boolean {
   const range = weaponRange(weapon);
   const dmg = weaponDamage(weapon) * gunMul(levelForXp(s.xp));
   const soft: Array<[number, number]> = [];
-  for (const prop of w.props) {
-    if (prop.kind === "fire" || prop.kind === "bush" || prop.kind === "flower" || prop.kind === "reed") {
-      soft.push([prop.x, prop.y]);
-    }
-  }
+  for (const prop of w.soft) soft.push([prop.x, prop.y]);
   const softBlocked = (sx: number, sy: number): boolean => {
     for (const [fx, fy] of soft) {
       const dx = fx - sx;

@@ -11,6 +11,7 @@ import {
   inventoryList,
   itemTotal,
   nearestContainer,
+  affordable,
   nearestDrop,
   openContainer,
   lootSourceItems,
@@ -1207,7 +1208,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     };
   }
 
-  function lootRow(id: string, n: number, action: "Take" | "Store", run: () => void): HTMLElement {
+  function lootRow(id: string, n: number, action: "Take" | "Store", run: () => void, disabled = false): HTMLElement {
     const kind = (ITEMS[id]?.kind ?? "material") as ItemKind;
     const row = document.createElement("button");
     row.type = "button";
@@ -1224,9 +1225,10 @@ function start(ctx: CanvasRenderingContext2D): void {
     main.append(name, meta);
     const tag = document.createElement("span");
     tag.className = "loot-tag";
-    tag.textContent = action;
+    tag.textContent = disabled && action === "Take" ? "Full" : action;
     row.append(main, tag);
-    row.addEventListener("click", run);
+    if (disabled) row.disabled = true;
+    else row.addEventListener("click", run);
     return row;
   }
 
@@ -1238,7 +1240,9 @@ function start(ctx: CanvasRenderingContext2D): void {
       return;
     }
     if (lootTitleEl) lootTitleEl.textContent = info.title;
-    if (lootSubEl) lootSubEl.textContent = info.sub;
+    const cap = capacityOf(state.equipment, carryBonus(levelForXp(state.xp)));
+    const used = Math.round(carriedSize(state.inventory));
+    if (lootSubEl) lootSubEl.textContent = `${info.sub} Bag ${used}/${cap}${used >= cap ? " (full)" : ""}.`;
     if (lootContainerEl) {
       lootContainerEl.textContent = "";
       if (info.items.length === 0) {
@@ -1248,10 +1252,11 @@ function start(ctx: CanvasRenderingContext2D): void {
         lootContainerEl.appendChild(empty);
       } else {
         for (const stack of info.items) {
+          const fits = affordable(state, stack.id, stack.n) > 0;
           lootContainerEl.appendChild(
             lootRow(stack.id, stack.n, "Take", () => {
               if (lootSource && takeLoot(state, world, lootSource, stack.id)) afterLoot();
-            }),
+            }, !fits),
           );
         }
       }

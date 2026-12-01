@@ -1,4 +1,4 @@
-import { blockedAt, TILE, WORLD_PX, type Prop, type World } from "./world";
+import { blockedAt, nearbyPropIndices, TILE, WORLD_PX, type Prop, type World } from "./world";
 import type { GameState, Structure } from "./sim";
 import { itemName } from "./loot";
 import { gainXp } from "./progression";
@@ -106,7 +106,7 @@ const GATHER: Partial<Record<Prop["kind"], { id: string; min: number; max: numbe
 export function gatherableAt(s: GameState, w: World): number {
   let best = -1;
   let bestD = 44 * 44;
-  for (let i = 0; i < w.props.length; i++) {
+  for (const i of nearbyPropIndices(w, s.player.x, s.player.y, 44)) {
     const p = w.props[i]!;
     if (!GATHER[p.kind]) continue;
     const until = s.gathered[i] ?? 0;
