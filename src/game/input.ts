@@ -26,6 +26,7 @@ export interface InputSource {
   consumeBuild(): boolean;
   consumeVehicle(): boolean;
   consumeRefuel(): boolean;
+  consumeLight(): boolean;
   triggerAttack(): void;
   triggerMelee(): void;
   triggerHeal(): void;
@@ -55,6 +56,7 @@ export function createInput(target: HTMLElement): InputSource {
   let buildQueued = false;
   let vehicleQueued = false;
   let refuelQueued = false;
+  let lightQueued = false;
   let mouseDown = false;
   const move = freshStick();
   const aim = freshStick();
@@ -73,6 +75,7 @@ export function createInput(target: HTMLElement): InputSource {
       else if (k === "b") buildQueued = true;
       else if (k === "t") vehicleQueued = true;
       else if (k === "g") refuelQueued = true;
+      else if (k === "l") lightQueued = true;
       else if (k === "1") slotQueued = 0;
       else if (k === "2") slotQueued = 1;
       else if (k === "3") slotQueued = 2;
@@ -238,6 +241,12 @@ export function createInput(target: HTMLElement): InputSource {
     consumeRefuel(): boolean {
       if (!refuelQueued) return false;
       refuelQueued = false;
+      lightQueued = false;
+      return true;
+    },
+    consumeLight(): boolean {
+      if (!lightQueued) return false;
+      lightQueued = false;
       return true;
     },
     triggerAttack(): void {
@@ -268,6 +277,7 @@ export function createInput(target: HTMLElement): InputSource {
       buildQueued = false;
       vehicleQueued = false;
       refuelQueued = false;
+      lightQueued = false;
     },
   };
 }

@@ -2,7 +2,7 @@ import { createInput } from "./input";
 import { createAudio } from "./audio";
 import { RENDER_SCALE } from "../render/art";
 import { createRenderer, type Camera } from "../render/renderer";
-import { generateWorld, WORLD_PX, TILE, biomeAt, walkableNear, type World } from "../sim/world";
+import { generateWorld, nearbyPropIndices, WORLD_PX, TILE, biomeAt, walkableNear, type World } from "../sim/world";
 import {
   clockString,
   createState,
@@ -229,6 +229,7 @@ const moreSound = document.getElementById("moreSound") as HTMLButtonElement | nu
 const moreInstall = document.getElementById("moreInstall") as HTMLButtonElement | null;
 const moreHelp = document.getElementById("moreHelp") as HTMLButtonElement | null;
 const moreMap = document.getElementById("moreMap") as HTMLButtonElement | null;
+const moreLight = document.getElementById("moreLight") as HTMLButtonElement | null;
 const helpEl = document.getElementById("help");
 const helpsheet = document.getElementById("helpsheet");
 const helpClose = document.getElementById("helpclose") as HTMLButtonElement | null;
@@ -1023,6 +1024,18 @@ function start(ctx: CanvasRenderingContext2D): void {
       toggleMap(true);
     });
   }
+  if (moreLight) {
+    moreLight.addEventListener("click", () => {
+      if ((state.inventory.flashlight ?? 0) > 0) {
+        state.flashlightOn = !state.flashlightOn;
+        showToast(state.flashlightOn ? "Flashlight on" : "Flashlight off");
+      } else {
+        showToast("No flashlight in your bag");
+      }
+      const sub = moreLight.querySelector("small");
+      if (sub) sub.textContent = state.flashlightOn ? "on" : "off";
+    });
+  }
   if (helpClose) helpClose.addEventListener("click", () => toggleHelp(false));
   if (helpOk) helpOk.addEventListener("click", () => toggleHelp(false));
   if (mapClose) mapClose.addEventListener("click", () => toggleMap(false));
@@ -1333,7 +1346,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   function nearestTent(maxD: number): number {
     let best = -1;
     let bestD = maxD * maxD;
-    for (let i = 0; i < world.props.length; i++) {
+    for (const i of nearbyPropIndices(world, state.player.x, state.player.y, maxD)) {
       const p = world.props[i];
       if (!p || p.kind !== "tent") continue;
       const dx = p.x - state.player.x;
@@ -1915,6 +1928,16 @@ function start(ctx: CanvasRenderingContext2D): void {
         else enterVehicle(state);
         refreshHud();
         save();
+      }
+    }
+    if (input.consumeLight()) {
+      if (!state.camper.inside) {
+        if ((state.inventory.flashlight ?? 0) > 0) {
+          state.flashlightOn = !state.flashlightOn;
+          showToast(state.flashlightOn ? "Flashlight on" : "Flashlight off");
+        } else {
+          showToast("No flashlight");
+        }
       }
     }
     if (input.consumeRefuel()) {

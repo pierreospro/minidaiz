@@ -159,6 +159,7 @@ export interface GameState {
   banditSpawned: Record<number, boolean>;
   deathCause: string;
   equipment: Equipment;
+  flashlightOn: boolean;
   camper: CamperState;
 }
 
@@ -233,6 +234,7 @@ export function createState(world: World): GameState {
     banditSpawned: {},
     deathCause: "",
     equipment: createEquipment(),
+    flashlightOn: false,
     camper: { inside: false, x: 104, y: 96, stash: [] },
   };
 }

@@ -766,7 +766,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         lc.arc(gx, gy, r, 0, Math.PI * 2);
         lc.fill();
       };
-      glow(playerX, playerY - 8, 74 + Math.sin(elapsed * 2.3) * 2, 0.92);
+      glow(playerX, playerY - 8, (state.flashlightOn ? 148 : 74) + Math.sin(elapsed * 2.3) * 2, 0.92);
       for (const c of world.containers) {
         if (c.kind !== "car") continue;
         const ox = Math.round(c.x) - cx;
