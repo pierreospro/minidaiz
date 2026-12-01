@@ -1,25 +1,26 @@
 import type { GameState, Dir } from "./sim";
 import { walkableNear, WORLD_PX, type World } from "./world";
 
-export const SAVE_KEY = "minidaiz.save.v3";
-export const LEGACY_KEYS = ["minidaiz.save.v2", "minidaiz.save.v1"] as const;
-export const SAVE_VERSION = 3;
+export const SAVE_KEY = "minidaiz.save.v4";
+export const LEGACY_KEYS = ["minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
+export const SAVE_VERSION = 4;
 
-export interface SaveV3 {
-  v: 3;
+export interface SaveV4 {
+  v: 4;
   seed: number;
   ticks: number;
   clock: number;
   day: number;
   player: { x: number; y: number; dir: Dir; anim: number; hp: number };
   kills: number;
+  vitals: { food: number; water: number; warmth: number; stamina: number; bleeding: number; infection: number };
   inventory: Array<[string, number]>;
   looted: number[];
   discovered: number[];
 }
 
 export function serialize(s: GameState, w: World): string {
-  const sv: SaveV3 = {
+  const sv: SaveV4 = {
     v: SAVE_VERSION,
     seed: s.seed,
     ticks: s.ticks,
@@ -27,6 +28,14 @@ export function serialize(s: GameState, w: World): string {
     day: s.day,
     player: { x: s.player.x, y: s.player.y, dir: s.player.dir, anim: s.player.anim, hp: s.player.hp },
     kills: s.kills,
+    vitals: {
+      food: s.vitals.food,
+      water: s.vitals.water,
+      warmth: s.vitals.warmth,
+      stamina: s.vitals.stamina,
+      bleeding: s.vitals.bleeding,
+      infection: s.vitals.infection,
+    },
     inventory: Object.keys(s.inventory)
       .filter((k) => (s.inventory[k] as number) > 0)
       .map((k) => [k, Math.floor(s.inventory[k] as number)] as [string, number]),
@@ -38,7 +47,7 @@ export function serialize(s: GameState, w: World): string {
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-function readPlayer(p: unknown): SaveV3["player"] | null {
+function readPlayer(p: unknown): SaveV4["player"] | null {
   if (!p || typeof p !== "object") return null;
   const pp = p as Record<string, unknown>;
   if (!finite(pp.x) || !finite(pp.y) || !finite(pp.anim)) return null;
@@ -76,7 +85,22 @@ function readIds(raw: unknown): number[] {
   return out;
 }
 
-export function parseSave(raw: string | null): SaveV3 | null {
+function readVitals(raw: unknown): SaveV4["vitals"] {
+  const full = { food: 100, water: 100, warmth: 100, stamina: 100, bleeding: 0, infection: 0 };
+  if (!raw || typeof raw !== "object") return full;
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown, max: number): number => (finite(v) ? Math.max(0, Math.min(max, v)) : max);
+  return {
+    food: num(r.food, 100),
+    water: num(r.water, 100),
+    warmth: num(r.warmth, 100),
+    stamina: num(r.stamina, 100),
+    bleeding: finite(r.bleeding) ? Math.max(0, Math.min(3, Math.floor(r.bleeding))) : 0,
+    infection: num(r.infection, 100),
+  };
+}
+
+export function parseSave(raw: string | null): SaveV4 | null {
   if (!raw) return null;
   let data: unknown;
   try {
@@ -97,13 +121,22 @@ export function parseSave(raw: string | null): SaveV3 | null {
     player,
   };
   if (d.v === 1) {
-    return { v: SAVE_VERSION, ...base, kills: 0, inventory: [], looted: [], discovered: [] };
-  }
-  if (d.v === 2) {
     return {
       v: SAVE_VERSION,
       ...base,
       kills: 0,
+      vitals: readVitals(null),
+      inventory: [],
+      looted: [],
+      discovered: [],
+    };
+  }
+  if (d.v === 2 || d.v === 3) {
+    return {
+      v: SAVE_VERSION,
+      ...base,
+      kills: finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0,
+      vitals: readVitals(null),
       inventory: readInventory(d.inventory),
       looted: readIds(d.looted),
       discovered: readIds(d.discovered),
@@ -115,13 +148,14 @@ export function parseSave(raw: string | null): SaveV3 | null {
     v: SAVE_VERSION,
     ...base,
     kills,
+    vitals: readVitals(d.vitals),
     inventory: readInventory(d.inventory),
     looted: readIds(d.looted),
     discovered: readIds(d.discovered),
   };
 }
 
-export function restore(s: GameState, w: World, sv: SaveV3): void {
+export function restore(s: GameState, w: World, sv: SaveV4): void {
   s.seed = sv.seed;
   s.ticks = sv.ticks;
   s.clock = sv.clock;
@@ -133,6 +167,12 @@ export function restore(s: GameState, w: World, sv: SaveV3): void {
   s.player.hp = Math.min(s.player.maxHp, Math.max(1, sv.player.hp));
   s.kills = sv.kills;
   s.dead = false;
+  s.vitals.food = sv.vitals.food;
+  s.vitals.water = sv.vitals.water;
+  s.vitals.warmth = sv.vitals.warmth;
+  s.vitals.stamina = sv.vitals.stamina;
+  s.vitals.bleeding = sv.vitals.bleeding;
+  s.vitals.infection = sv.vitals.infection;
   const safe = walkableNear(w, s.player.x, s.player.y);
   s.player.x = safe.x;
   s.player.y = safe.y;

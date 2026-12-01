@@ -37,6 +37,19 @@ import {
   spawnZombie,
   useBandage,
 } from "../src/sim/combat";
+import {
+  addBleeding,
+  addInfection,
+  bandage,
+  canSleep,
+  cook,
+  fireNear,
+  sleepUntilMorning,
+  takeAntibiotics,
+  useFood,
+  useWater,
+  weatherAt,
+} from "../src/sim/survival";
 
 const SEEDS = [20261130, 12345, 777, 424242, 8, 99];
 
@@ -208,7 +221,12 @@ describe("movement", () => {
     const s = createState(w);
     s.spawnTimer = 1e9;
     const ticksPerDay = Math.round((24 * 60) / (SIM_DT * GAME_MIN_PER_SEC));
-    for (let i = 0; i < ticksPerDay * 2 + 10; i++) step(s, w, emptyInput());
+    for (let i = 0; i < ticksPerDay * 2 + 10; i++) {
+      s.vitals.food = 100;
+      s.vitals.water = 100;
+      s.vitals.warmth = 100;
+      step(s, w, emptyInput());
+    }
     expect(s.clock).toBeGreaterThanOrEqual(0);
     expect(s.clock).toBeLessThan(24 * 60);
     expect(s.day).toBe(3);
@@ -325,7 +343,8 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(3);
+    expect(sv!.v).toBe(4);
+    expect(sv!.vitals.food).toBe(100);
     expect(sv!.inventory).toEqual([]);
     expect(sv!.looted).toEqual([]);
     expect(sv!.discovered).toEqual([]);
@@ -348,7 +367,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(3);
+    expect(sv!.v).toBe(4);
     expect(sv!.player.hp).toBe(PLAYER_MAX_HP);
     expect(sv!.kills).toBe(0);
     expect(sv!.inventory).toEqual([["scrap", 2]]);
@@ -407,7 +426,7 @@ describe("saves", () => {
     expect(Number.isFinite(s.clock)).toBe(true);
     expect(Number.isFinite(s.player.anim)).toBe(true);
     expect(SIM_DT * 20000).toBeCloseTo(666.67, 1);
-    expect(Object.keys(s.inventory).length).toBe(1);
+    expect(Object.keys(s.inventory).length).toBe(3);
     expect(s.inventory.bandage).toBe(2);
   });
 });
@@ -473,13 +492,13 @@ describe("infected and combat", () => {
     expect(useBandage(s)).toBe(false);
     s.player.hp = 40;
     expect(useBandage(s)).toBe(true);
-    expect(s.player.hp).toBe(68);
+    expect(s.player.hp).toBe(60);
     expect(s.inventory.bandage).toBe(1);
     expect(useBandage(s)).toBe(true);
-    expect(s.player.hp).toBe(96);
+    expect(s.player.hp).toBe(80);
     expect(s.inventory.bandage).toBeUndefined();
     expect(useBandage(s)).toBe(false);
-    expect(s.player.hp).toBe(96);
+    expect(s.player.hp).toBe(80);
   });
 
   it("keeps every infected on walkable ground", () => {
@@ -551,5 +570,146 @@ describe("infected and combat", () => {
     expect(s2.player.hp).toBe(61);
     expect(s2.kills).toBe(4);
     expect(serialize(s2, w2)).toBe(raw);
+  });
+
+  it("keeps survival vitals across a save", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    s.vitals.food = 41;
+    s.vitals.water = 52;
+    s.vitals.warmth = 23;
+    s.vitals.stamina = 64;
+    s.vitals.bleeding = 2;
+    s.vitals.infection = 37;
+    const raw = serialize(s, w);
+    const parsed = parseSave(raw);
+    expect(parsed).not.toBeNull();
+    const w2 = generateWorld(99);
+    const s2 = createState(w2);
+    restore(s2, w2, parsed!);
+    expect(s2.vitals.food).toBe(41);
+    expect(s2.vitals.water).toBe(52);
+    expect(s2.vitals.warmth).toBe(23);
+    expect(s2.vitals.stamina).toBe(64);
+    expect(s2.vitals.bleeding).toBe(2);
+    expect(s2.vitals.infection).toBe(37);
+    expect(serialize(s2, w2)).toBe(raw);
+  });
+});
+
+describe("survival", () => {
+  it("drains food, water and warmth over half a day", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    s.player.x = w.spawn.x + 900;
+    s.player.y = w.spawn.y + 700;
+    for (let i = 0; i < 5400; i++) step(s, w, emptyInput());
+    expect(s.vitals.food).toBeGreaterThan(60);
+    expect(s.vitals.food).toBeLessThan(85);
+    expect(s.vitals.water).toBeGreaterThan(50);
+    expect(s.vitals.water).toBeLessThan(75);
+    expect(s.vitals.warmth).toBeGreaterThan(40);
+    expect(s.vitals.warmth).toBeLessThan(100);
+  });
+
+  it("starves to death with no food", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    s.vitals.food = 0;
+    s.player.hp = 4;
+    for (let i = 0; i < 3000 && !s.dead; i++) step(s, w, emptyInput());
+    expect(s.dead).toBe(true);
+    expect(s.deathCause).toBe("Starvation");
+  });
+
+  it("eats and drinks what is in the bag", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.vitals.food = 20;
+    s.vitals.water = 20;
+    expect(useFood(s)).toBe(true);
+    expect(s.vitals.food).toBeGreaterThan(60);
+    expect(s.inventory.cannedBeans).toBe(1);
+    expect(useWater(s)).toBe(true);
+    expect(s.vitals.water).toBeGreaterThan(70);
+    expect(s.inventory.waterBottle).toBe(1);
+    s.inventory = {};
+    expect(useFood(s)).toBe(false);
+    expect(useWater(s)).toBe(false);
+  });
+
+  it("bandages stop bleeding and antibiotics clear infection", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.player.hp = 40;
+    addBleeding(s, 2);
+    expect(s.vitals.bleeding).toBe(2);
+    expect(bandage(s)).toBe(true);
+    expect(s.vitals.bleeding).toBe(0);
+    expect(s.player.hp).toBe(60);
+    expect(s.inventory.bandage).toBe(1);
+
+    addInfection(s, 80);
+    expect(s.vitals.infection).toBe(80);
+    s.inventory.antibiotics = 1;
+    expect(takeAntibiotics(s)).toBe(true);
+    expect(s.vitals.infection).toBe(30);
+    expect(takeAntibiotics(s)).toBe(false);
+  });
+
+  it("warms up next to a fire and cools away from it", () => {
+    const w = generateWorld(20261130);
+    const s = createState(w);
+    expect(fireNear(s, w, 92)).toBe(true);
+    s.vitals.warmth = 40;
+    for (let i = 0; i < 600; i++) step(s, w, emptyInput());
+    const warm = s.vitals.warmth;
+    expect(warm).toBeGreaterThan(40);
+
+    s.player.x = w.spawn.x + 900;
+    s.player.y = w.spawn.y + 700;
+    expect(fireNear(s, w, 92)).toBe(false);
+    s.vitals.warmth = 40;
+    for (let i = 0; i < 1800; i++) step(s, w, emptyInput());
+    expect(s.vitals.warmth).toBeLessThan(warm);
+  });
+
+  it("sleeps to morning only when it is safe", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    s.clock = 22 * 60;
+    s.player.hp = 50;
+    const day = s.day;
+    expect(canSleep(s).ok).toBe(true);
+    expect(sleepUntilMorning(s)).toBe(true);
+    expect(s.clock).toBe(7 * 60);
+    expect(s.day).toBe(day + 1);
+    expect(s.player.hp).toBeGreaterThan(50);
+    expect(s.vitals.food).toBeLessThan(100);
+
+    spawnZombie(s, w, s.player.x + 20, s.player.y, "walker");
+    expect(canSleep(s).ok).toBe(false);
+    expect(sleepUntilMorning(s)).toBe(false);
+  });
+
+  it("cooks raw meat at a fire", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.inventory.rawMeat = 2;
+    expect(cook(s)).toBe(true);
+    expect(s.inventory.cookedMeat).toBe(1);
+    expect(s.inventory.rawMeat).toBe(1);
+    s.inventory.rawMeat = 0;
+    expect(cook(s)).toBe(false);
+  });
+
+  it("is deterministic weather by seed and day", () => {
+    expect(weatherAt(1234, 1)).toBe(weatherAt(1234, 1));
+    const seen = new Set<string>();
+    for (let day = 1; day < 30; day++) seen.add(weatherAt(20261130, day));
+    expect(seen.size).toBeGreaterThan(1);
   });
 });

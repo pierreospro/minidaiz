@@ -1,6 +1,7 @@
 import { blockedAt, WORLD_PX, type World } from "./world";
 import type { LootStack } from "./loot";
 import { PLAYER_MAX_HP, updateCombat, type Particle, type Zombie } from "./combat";
+import { createVitals, updateVitals, type Vitals } from "./survival";
 
 export const SIM_HZ = 30;
 export const SIM_DT = 1 / SIM_HZ;
@@ -48,6 +49,21 @@ export interface GameState {
   dead: boolean;
   spawnTimer: number;
   nextZombieId: number;
+  vitals: Vitals;
+  structures: Structure[];
+  bloodDrops: number;
+  deathCause: string;
+}
+
+export interface Structure {
+  id: number;
+  kind: "campfire" | "barricade" | "spikes" | "crop" | "generator";
+  x: number;
+  y: number;
+  hp: number;
+  fuel: number;
+  growth: number;
+  done: boolean;
 }
 
 export const emptyInput = (): InputState => ({
@@ -79,7 +95,7 @@ export function createState(world: World): GameState {
       hurtT: 0,
       iframe: 0,
     },
-    inventory: { bandage: 2 },
+    inventory: { bandage: 2, cannedBeans: 2, waterBottle: 2 },
     zombies: [],
     particles: [],
     notices: [],
@@ -87,6 +103,10 @@ export function createState(world: World): GameState {
     dead: false,
     spawnTimer: 15,
     nextZombieId: 1,
+    vitals: createVitals(),
+    structures: [],
+    bloodDrops: 0,
+    deathCause: "",
   };
 }
 
@@ -115,7 +135,8 @@ export function step(s: GameState, w: World, inp: InputState): void {
     else s.player.dir = dy > 0 ? 0 : 1;
   }
 
-  const speed = inp.sprint ? SPRINT : WALK;
+  const canSprint = inp.sprint && s.vitals.stamina > 2;
+  const speed = canSprint ? SPRINT : WALK;
   s.player.moving = moving;
   s.player.speed = moving ? speed : 0;
   s.player.anim += moving ? SIM_DT * (inp.sprint ? 12 : 8) : SIM_DT * 2.4;
@@ -137,6 +158,7 @@ export function step(s: GameState, w: World, inp: InputState): void {
     if (ddx * ddx + ddy * ddy < REVEAL * REVEAL) poi.discovered = true;
   }
 
+  updateVitals(s, w, SIM_DT);
   updateCombat(s, w, SIM_DT, inp.attack);
 }
 

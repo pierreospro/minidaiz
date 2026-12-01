@@ -7,6 +7,7 @@ import { generateWorld, G, TILE, WORLD_PX, WORLD_TILES, biomeAt, tileAt, walkabl
 import { createState, emptyInput, step, type GameState } from "../src/sim/sim";
 import { spawnZombie, type ZombieKind } from "../src/sim/combat";
 import { BIOME, BIOME_INFO, biomeName } from "../src/sim/biomes";
+import { weatherAt } from "../src/sim/survival";
 
 const require = createRequire(import.meta.url);
 const canvasLib = require("canvas") as {
@@ -150,6 +151,31 @@ cells.push({ label: `${poi.name}, point of interest`, canvas: snap(poi.x, poi.y 
 cells.push({ label: `Dusk over the Meadow`, canvas: snap(spawn.x, spawn.y + 6, 19 * 60 + 30, 82.4) });
 cells.push({ label: `Night, campfire light`, canvas: snap(spawn.x, spawn.y + 6, 23 * 60 + 5, 96.7) });
 
+function findWeather(want: "rain" | "fog"): number {
+  for (let d = 2; d < 90; d++) if (weatherAt(seed, d) === want) return d;
+  return 1;
+}
+const baseDay = state.day;
+state.day = findWeather("rain");
+cells.push({ label: `Rain over the Meadow`, canvas: snap(spawn.x, spawn.y + 6, 9 * 60 + 20, 108.3) });
+state.day = findWeather("fog");
+cells.push({ label: `Fog in the trees`, canvas: snap(forest.x, forest.y, 7 * 60 + 40, 120.8) });
+state.day = baseDay;
+
+placePlayer(spawn.x + 6, spawn.y + 18);
+state.vitals.food = 9;
+state.vitals.water = 14;
+state.vitals.warmth = 16;
+state.vitals.infection = 72;
+state.player.hp = 34;
+state.player.hurtT = 0;
+cells.push({ label: `Cold, hungry and infected at dusk`, canvas: snap(spawn.x + 6, spawn.y + 18, 20 * 60 + 30, 133.2) });
+state.vitals.food = 100;
+state.vitals.water = 100;
+state.vitals.warmth = 100;
+state.vitals.infection = 0;
+state.player.hp = state.player.maxHp;
+
 placePlayer(spawn.x + 24, spawn.y + 20);
 const infected = fightShot(16 * 60 + 20, 104.2, () => {
   addInfected("walker", state.player.x + 34, state.player.y - 6, 2, (z) => { z.anim = 1.6; });
@@ -242,14 +268,18 @@ cells.forEach((cell, i) => {
   sctx.font = "12px Roboto, sans-serif";
   sctx.fillText(cell.label, x + 30, y + ch + 11);
 });
-writePng("minidaiz-m2-world.png", sheet);
+writePng("minidaiz-m3-world.png", sheet);
 
-writePng("minidaiz-m2-poi.png", cells[5]!.canvas);
-writePng("minidaiz-m2-night.png", cells[7]!.canvas);
-writePng("minidaiz-m2-infected.png", cells[8]!.canvas);
-writePng("minidaiz-m2-combat.png", cells[9]!.canvas);
-writePng("minidaiz-m2-horde.png", cells[10]!.canvas);
-writePng("minidaiz-m2-after.png", cells[11]!.canvas);
+const byLabel = (text: string): any => cells.find((c) => c.label.includes(text))?.canvas;
+writePng("minidaiz-m3-poi.png", byLabel("point of interest"));
+writePng("minidaiz-m3-night.png", byLabel("Night, campfire"));
+writePng("minidaiz-m3-rain.png", byLabel("Rain over"));
+writePng("minidaiz-m3-fog.png", byLabel("Fog in the trees"));
+writePng("minidaiz-m3-lowvitals.png", byLabel("Cold, hungry"));
+writePng("minidaiz-m3-infected.png", byLabel("Infected at the camp"));
+writePng("minidaiz-m3-combat.png", byLabel("Melee swing"));
+writePng("minidaiz-m3-horde.png", byLabel("Night horde"));
+writePng("minidaiz-m3-after.png", byLabel("After the fight"));
 
 const counts = new Array(BIOME_INFO.length).fill(0) as number[];
 for (const b of world.biome) counts[b] = (counts[b] as number) + 1;

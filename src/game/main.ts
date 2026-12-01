@@ -22,6 +22,17 @@ import {
   useBandage,
   type ZombieKind,
 } from "../sim/combat";
+import {
+  canSleep,
+  cook,
+  fireNear,
+  sleepUntilMorning,
+  takeAntibiotics,
+  useFood,
+  useWater,
+  vitalsSummary,
+  weatherAt,
+} from "../sim/survival";
 import { biomeName } from "../sim/biomes";
 import { CONTAINER_NAME, itemName, type LootStack } from "../sim/loot";
 
@@ -60,12 +71,21 @@ const bannerSub = document.getElementById("banner-sub");
 const toastEl = document.getElementById("toast");
 const hpFill = document.getElementById("hpfill");
 const hpNum = document.getElementById("hpnum");
+const foodFill = document.getElementById("foodfill");
+const waterFill = document.getElementById("waterfill");
+const heatFill = document.getElementById("heatfill");
+const stamFill = document.getElementById("stamfill");
+const statusLine = document.getElementById("statusline");
+const weatherEl = document.getElementById("weather");
 const killsEl = document.getElementById("kills");
 const deathEl = document.getElementById("death");
 const deathSub = document.getElementById("deathsub");
 const retryBtn = document.getElementById("retry") as HTMLButtonElement | null;
 const attackBtn = document.getElementById("attackbtn") as HTMLButtonElement | null;
-const healBtn = document.getElementById("healbtn") as HTMLButtonElement | null;
+const eatBtn = document.getElementById("eatbtn") as HTMLButtonElement | null;
+const drinkBtn = document.getElementById("drinkbtn") as HTMLButtonElement | null;
+const bandageBtn = document.getElementById("bandagebtn") as HTMLButtonElement | null;
+const medsBtn = document.getElementById("medsbtn") as HTMLButtonElement | null;
 
 let errorCount = 0;
 const showDiag = typeof location !== "undefined" && location.search.includes("diag");
@@ -188,6 +208,13 @@ function start(ctx: CanvasRenderingContext2D): void {
       hpFill.style.background = pct > 0.55 ? "#7fae62" : pct > 0.28 ? "#d9b45a" : "#c8554a";
     }
     if (hpNum) hpNum.textContent = `${Math.max(0, Math.round(state.player.hp))}`;
+    const v = state.vitals;
+    if (foodFill) foodFill.style.width = `${v.food.toFixed(1)}%`;
+    if (waterFill) waterFill.style.width = `${v.water.toFixed(1)}%`;
+    if (heatFill) heatFill.style.width = `${v.warmth.toFixed(1)}%`;
+    if (stamFill) stamFill.style.width = `${v.stamina.toFixed(1)}%`;
+    if (statusLine) statusLine.textContent = vitalsSummary(state).join(" \u00b7 ");
+    if (weatherEl) weatherEl.textContent = weatherAt(state.seed, state.day);
   }
   refreshHud();
 
@@ -244,23 +271,93 @@ function start(ctx: CanvasRenderingContext2D): void {
     }, 3400);
   }
 
-  function tryHeal(): void {
-    if (state.dead) return;
-    if (useBandage(state)) {
-      refreshHud();
-      save();
-    } else {
-      showToast(state.player.hp >= state.player.maxHp ? "Already at full health" : "No bandages");
-    }
+  function afterUse(): void {
+    refreshHud();
+    save();
   }
 
-  function trySearch(): void {
+  function tryHeal(): void {
     if (state.dead) return;
+    useBandage(state);
+    afterUse();
+  }
+
+  function nearestTent(maxD: number): number {
+    let best = -1;
+    let bestD = maxD * maxD;
+    for (let i = 0; i < world.props.length; i++) {
+      const p = world.props[i];
+      if (!p || p.kind !== "tent") continue;
+      const dx = p.x - state.player.x;
+      const dy = p.y - state.player.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  type Interaction =
+    | { kind: "search"; idx: number; label: string }
+    | { kind: "looted"; idx: number; label: string }
+    | { kind: "cook"; label: string }
+    | { kind: "sleep"; label: string }
+    | null;
+
+  function interactionTarget(): Interaction {
     const idx = nearestContainer(state, world);
-    if (idx < 0) {
-      showToast("Nothing to search here");
+    if (idx >= 0) {
+      const c = world.containers[idx];
+      if (c) {
+        return c.looted
+          ? { kind: "looted", idx, label: "Already searched" }
+          : { kind: "search", idx, label: `Search ${CONTAINER_NAME[c.kind].toLowerCase()}` };
+      }
+    }
+    if (fireNear(state, world, 52)) {
+      return { kind: "cook", label: (state.inventory.rawMeat ?? 0) > 0 ? "Cook meat" : "Warm by the fire" };
+    }
+    if (nearestTent(48) >= 0) return { kind: "sleep", label: "Sleep until morning" };
+    return null;
+  }
+
+  function tryInteract(): void {
+    if (state.dead) return;
+    const target = interactionTarget();
+    if (!target) {
+      showToast("Nothing to interact with");
       return;
     }
+    if (target.kind === "looted") {
+      showToast("Already searched");
+      return;
+    }
+    if (target.kind === "cook") {
+      if ((state.inventory.rawMeat ?? 0) <= 0) {
+        showToast("Nothing to cook");
+        return;
+      }
+      cook(state);
+      afterUse();
+      return;
+    }
+    if (target.kind === "sleep") {
+      const check = canSleep(state);
+      if (!check.ok) {
+        showToast(check.reason);
+        return;
+      }
+      sleepUntilMorning(state);
+      afterUse();
+      return;
+    }
+    trySearch(target.idx);
+  }
+
+  function trySearch(idx: number): void {
+    if (state.dead) return;
     const c = world.containers[idx];
     if (!c) return;
     const res = searchContainer(state, world, idx);
@@ -280,20 +377,26 @@ function start(ctx: CanvasRenderingContext2D): void {
   if (interactBtn) {
     interactBtn.addEventListener("click", (e) => {
       e.preventDefault();
-      trySearch();
+      tryInteract();
     });
   }
+
+  function wireUse(btn: HTMLButtonElement | null, what: "eat" | "drink" | "bandage" | "meds"): void {
+    if (!btn) return;
+    btn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      input.triggerUse(what);
+    });
+  }
+  wireUse(eatBtn, "eat");
+  wireUse(drinkBtn, "drink");
+  wireUse(bandageBtn, "bandage");
+  wireUse(medsBtn, "meds");
 
   if (attackBtn) {
     attackBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       input.triggerAttack();
-    });
-  }
-  if (healBtn) {
-    healBtn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      tryHeal();
     });
   }
 
@@ -315,6 +418,9 @@ function start(ctx: CanvasRenderingContext2D): void {
           loot: c.loot,
         }));
       },
+      props() {
+        return world.props.map((p, i) => ({ i, kind: p.kind, x: p.x, y: p.y }));
+      },
       pois() {
         return world.pois.map((p) => ({ x: p.x, y: p.y, name: p.name, discovered: p.discovered }));
       },
@@ -322,7 +428,35 @@ function start(ctx: CanvasRenderingContext2D): void {
         state.player.x = x;
         state.player.y = y;
       },
-      search: trySearch,
+      search: () => {
+        const idx = nearestContainer(state, world);
+        if (idx >= 0) trySearch(idx);
+      },
+      interact: tryInteract,
+      useFood() {
+        useFood(state);
+        afterUse();
+      },
+      useWater() {
+        useWater(state);
+        afterUse();
+      },
+      useMeds() {
+        takeAntibiotics(state);
+        afterUse();
+      },
+      sleep() {
+        const check = canSleep(state);
+        if (!check.ok) return check.reason;
+        sleepUntilMorning(state);
+        afterUse();
+        return "slept";
+      },
+      cook() {
+        const ok = cook(state);
+        afterUse();
+        return ok;
+      },
       zombies() {
         return state.zombies.map((z) => ({
           id: z.id,
@@ -418,9 +552,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       promptState = "";
       return;
     }
-    const idx = nearestContainer(state, world);
-    const c = idx >= 0 ? world.containers[idx] : undefined;
-    const next = c && !c.looted ? CONTAINER_NAME[c.kind] : "";
+    const next = interactionTarget()?.label ?? "";
     if (next === promptState) return;
     promptState = next;
     if (promptEl && promptLabel) {
@@ -439,7 +571,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     acc += elapsedMs / 1000;
 
     const inp = input.read();
-    if (input.consumeInteract()) trySearch();
+    if (input.consumeInteract()) tryInteract();
     if (input.consumeHeal()) tryHeal();
     let steps = 0;
     while (acc >= SIM_DT && steps < 8 && !state.dead) {
@@ -457,7 +589,8 @@ function start(ctx: CanvasRenderingContext2D): void {
       clearSave();
       if (deathEl) deathEl.hidden = false;
       if (deathSub) {
-        deathSub.textContent = `Survived ${state.day === 1 ? "1 day" : `${state.day} days`} and downed ${state.kills} infected. Every run starts again from nothing.`;
+        const cause = state.deathCause || "Killed by the infected";
+        deathSub.textContent = `${cause}. Survived ${state.day === 1 ? "1 day" : `${state.day} days`} and downed ${state.kills} infected. Every run starts again from nothing.`;
       }
     }
 

@@ -4,6 +4,7 @@ import { createRenderer } from "../src/render/renderer";
 import { generateWorld, WORLD_PX } from "../src/sim/world";
 import { createState, emptyInput, step } from "../src/sim/sim";
 import { spawnZombie } from "../src/sim/combat";
+import { weatherAt } from "../src/sim/survival";
 
 const require = createRequire(import.meta.url);
 const { createCanvas } = require("canvas") as {
@@ -104,7 +105,43 @@ function spritePixels(sprite: { canvas: any }): number {
   return n;
 }
 
+function avgBlue(buf: Buffer): number {
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i < buf.length; i += 16) {
+    sum += buf[i + 2] as number;
+    n++;
+  }
+  return sum / n;
+}
+
+function findWeather(want: "rain" | "fog"): number {
+  for (let d = 2; d < 90; d++) if (weatherAt(world.seed, d) === want) return d;
+  return 1;
+}
+
+state.zombies = [];
+state.player.attackT = 0;
+const clear = shot();
+const clearBlue = avgBlue(clear);
+const baseDay = state.day;
+state.day = findWeather("rain");
+const rain = shot();
+const rainDiff = diff(clear, rain);
+const rainBlue = avgBlue(rain);
+state.day = findWeather("fog");
+const fog = shot();
+const fogDiff = diff(clear, fog);
+state.day = baseDay;
+state.vitals.warmth = 4;
+const cold = shot();
+const coldDiff = diff(clear, cold);
+state.vitals.warmth = 100;
+
 const checks = {
+  rainVisible: rainDiff.pixels > 1500 && rainBlue > clearBlue + 1,
+  fogVisible: fogDiff.pixels > 8000,
+  coldVignette: coldDiff.pixels > 4000,
   zombieSprites: {
     walkerPixels: spritePixels((renderer.art.zombie[0] as any)[0]),
     runnerPixels: spritePixels((renderer.art.runner[0] as any)[0]),
@@ -132,6 +169,11 @@ console.log(
       checks,
       spriteCounts: checks.zombieSprites,
       infectedDiff,
+      rainDiff,
+      rainBlue,
+      clearBlue,
+      fogDiff,
+      coldDiff,
       windDiff,
       swingDiff,
       corpseDiff,

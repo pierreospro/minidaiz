@@ -4,6 +4,7 @@ import { nightAmount, REACH, type GameState } from "../sim/sim";
 import type { Zombie } from "../sim/combat";
 import { BIOME_INFO, biomeName } from "../sim/biomes";
 import { G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
+import { weatherAt } from "../sim/survival";
 
 export interface Viewport {
   w: number;
@@ -339,6 +340,12 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       }
     }
 
+    const weather = weatherAt(state.seed, state.day);
+    if (weather === "rain" || weather === "fog") {
+      ctx.fillStyle = weather === "rain" ? "rgba(90,116,132,0.13)" : "rgba(196,205,198,0.12)";
+      ctx.fillRect(0, 0, VW, VH);
+    }
+
     const props = world.props;
     const start = lowerBound(props, cy - 48);
     const end = lowerBound(props, cy + VH + 24);
@@ -419,6 +426,42 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.fill();
     }
 
+    for (let i = start; i < end; i++) {
+      const p = props[i] as Prop;
+      if (p.kind !== "fire") continue;
+      const ox = Math.round(p.x) - cx;
+      const oy = Math.round(p.y) - cy;
+      if (ox < -110 || ox > VW + 110) continue;
+      const pulse = 0.075 + Math.sin(elapsed * 5.2 + i) * 0.012;
+      const g = ctx.createRadialGradient(ox, oy - 6, 4, ox, oy - 6, 84);
+      g.addColorStop(0, `rgba(255,172,84,${pulse.toFixed(3)})`);
+      g.addColorStop(0.5, `rgba(232,122,54,${(pulse * 0.55).toFixed(3)})`);
+      g.addColorStop(1, "rgba(232,122,54,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(ox - 84, oy - 90, 168, 168);
+    }
+
+    if (weather === "rain") {
+      ctx.strokeStyle = "rgba(196,214,224,0.28)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const drift = (elapsed * 190) % 64;
+      for (let i = 0; i < 64; i++) {
+        const rx = (i * 97 + Math.floor(elapsed * 31)) % (VW + 40) - 20;
+        const ry = (i * 53 + drift) % (VH + 40) - 20;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 3, ry + 9);
+      }
+      ctx.stroke();
+    } else if (weather === "fog") {
+      const drift = Math.sin(elapsed * 0.15) * 20;
+      const g = ctx.createRadialGradient(VW / 2 + drift, VH / 2, VH * 0.2, VW / 2 + drift, VH / 2, VH * 0.95);
+      g.addColorStop(0, "rgba(206,212,204,0.05)");
+      g.addColorStop(1, "rgba(206,212,204,0.19)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, VW, VH);
+    }
+
     const tint = timeTint(state.clock);
     if (tint) {
       ctx.fillStyle = tint;
@@ -471,6 +514,21 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     ctx.fillStyle = vignette;
     ctx.fillRect(0, 0, VW, VH);
 
+    const cold = Math.max(0, Math.min(1, (28 - state.vitals.warmth) / 28));
+    if (cold > 0.02 && !state.dead) {
+      const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.35, VW / 2, VH / 2, VH * 0.95);
+      g.addColorStop(0, "rgba(120,150,190,0)");
+      g.addColorStop(1, `rgba(120,150,190,${(cold * 0.3).toFixed(3)})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, VW, VH);
+    }
+    if (state.vitals.food < 15 && !state.dead) {
+      const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.4, VW / 2, VH / 2, VH * 0.96);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(10,8,4,0.28)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, VW, VH);
+    }
     if (state.player.hurtT > 0 && !state.dead) {
       const a = Math.min(0.5, state.player.hurtT * 0.85);
       const hurt = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.3, VW / 2, VH / 2, VH * 0.92);

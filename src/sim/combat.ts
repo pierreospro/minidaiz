@@ -1,6 +1,7 @@
 import { hash2 } from "../engine/rng";
 import { blockedAt, WORLD_PX, type World } from "./world";
 import { itemName, type LootStack } from "./loot";
+import { addBleeding, addInfection, applyDamage, bandage as patchWounds, spendStamina } from "./survival";
 import type { Dir, GameState } from "./sim";
 
 export const PLAYER_MAX_HP = 100;
@@ -248,6 +249,7 @@ function hitZombie(s: GameState, w: World, z: Zombie, dir: Dir, damage: number):
 function playerMelee(s: GameState, w: World): void {
   const p = s.player;
   if (s.dead || p.attackCd > 0) return;
+  if (!spendStamina(s, 6)) return;
   p.attackCd = MELEE_COOLDOWN;
   p.attackT = 0.2;
   const [fx, fy] = facing(p.dir);
@@ -270,31 +272,28 @@ function playerMelee(s: GameState, w: World): void {
   addParticles(s, p.x + fx * 20, p.y - 9 + fy * 12, hit > 0 ? 2 : 5, hit > 0 ? "blood" : "dust", s.ticks);
 }
 
-export function damagePlayer(s: GameState, amount: number, fromX: number, fromY: number): boolean {
+export function damagePlayer(
+  s: GameState,
+  amount: number,
+  fromX: number,
+  fromY: number,
+  bite = false,
+): boolean {
   const p = s.player;
   if (s.dead || p.iframe > 0) return false;
-  p.hp = Math.max(0, p.hp - amount);
+  applyDamage(s, amount, bite ? "Killed by the infected" : "Wounds");
   p.iframe = 0.42;
   p.hurtT = 0.55;
   addParticles(s, (p.x + fromX) / 2, (p.y + fromY) / 2 - 8, 5, "blood", s.ticks ^ 0x2b);
-  if (p.hp <= 0) {
-    s.dead = true;
-    s.notices.push("You died");
+  if (bite && !s.dead) {
+    if (hash2(s.ticks, Math.imul(fromX | 0, 7) ^ (fromY | 0), s.seed) < 0.22) addBleeding(s, 1);
+    addInfection(s, 4 + hash2(s.ticks, Math.imul(fromX | 0, 3), s.seed ^ 0x99) * 7);
   }
   return true;
 }
 
 export function useBandage(s: GameState): boolean {
-  const p = s.player;
-  if (s.dead) return false;
-  const have = s.inventory.bandage ?? 0;
-  if (have <= 0 || p.hp >= p.maxHp) return false;
-  if (have <= 1) delete s.inventory.bandage;
-  else s.inventory.bandage = have - 1;
-  const before = p.hp;
-  p.hp = Math.min(p.maxHp, p.hp + 28);
-  s.notices.push(`Bandaged +${Math.round(p.hp - before)} HP`);
-  return true;
+  return patchWounds(s);
 }
 
 function trySpawn(s: GameState, w: World): void {
@@ -365,7 +364,7 @@ function updateZombie(s: GameState, w: World, z: Zombie, dt: number): void {
       z.timer -= dt;
       z.anim += dt * 4;
       if (z.timer <= 0) {
-        if (dist < 26) damagePlayer(s, def.damage, z.x, z.y);
+        if (dist < 26) damagePlayer(s, def.damage, z.x, z.y, true);
         z.state = "chase";
         z.attackCd = 1.05;
       }

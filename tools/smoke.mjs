@@ -90,7 +90,7 @@ if (api) {
   const lootRows = lootEl ? lootEl.querySelectorAll(".loot-row").length : 0;
   let savedInv = null;
   try {
-    const raw = window.localStorage.getItem("minidaiz.save.v3");
+    const raw = window.localStorage.getItem("minidaiz.save.v4");
     savedInv = raw ? JSON.parse(raw).inventory.length : null;
   } catch {
     savedInv = "blocked";
@@ -151,7 +151,7 @@ if (api) {
   const deathVisible = deathEl ? !deathEl.hidden : null;
   let saveCleared = null;
   try {
-    saveCleared = window.localStorage.getItem("minidaiz.save.v3") === null;
+    saveCleared = window.localStorage.getItem("minidaiz.save.v4") === null;
   } catch {
     saveCleared = "blocked";
   }
@@ -173,10 +173,66 @@ const seedAfter = doc.getElementById("seed")?.textContent ?? "";
 
 let saved = null;
 try {
-  const raw = window.localStorage.getItem("minidaiz.save.v3");
+  const raw = window.localStorage.getItem("minidaiz.save.v4");
   saved = raw ? JSON.parse(raw) : null;
 } catch {
   saved = "blocked";
+}
+
+let survival = null;
+if (api) {
+  api.state.vitals.food = 30;
+  api.state.vitals.water = 30;
+  api.state.vitals.bleeding = 1;
+  api.useFood();
+  api.useWater();
+  api.heal();
+  await wait(250);
+  const raw = window.localStorage.getItem("minidaiz.save.v4");
+  const sv = raw ? JSON.parse(raw) : null;
+  survival = {
+    food: api.state.vitals.food,
+    water: api.state.vitals.water,
+    bleeding: api.state.vitals.bleeding,
+    savedFood: sv?.vitals?.food ?? null,
+    status: doc.getElementById("statusline")?.textContent ?? "",
+    foodWidth: doc.getElementById("foodfill")?.style.width ?? "",
+    weather: doc.getElementById("weather")?.textContent ?? "",
+  };
+}
+
+let camp = null;
+if (api) {
+  const props = api.props();
+  const tent = props.find((p) => p.kind === "tent");
+  const fire = props.find((p) => p.kind === "fire");
+  if (tent && fire) {
+    api.state.vitals.food = 80;
+    api.state.vitals.water = 80;
+    api.state.clock = 22 * 60;
+    api.state.player.hp = 50;
+    const dayBefore = api.state.day;
+    const hpBefore = api.state.player.hp;
+    const sleepResult = api.sleep();
+    await wait(200);
+    const sleptClock = api.state.clock;
+    const sleptDay = api.state.day;
+    const sleptHp = api.state.player.hp;
+
+    api.give("rawMeat", 1);
+    const cookedNow = api.cook();
+    await wait(200);
+    camp = {
+      sleepResult,
+      cookedNow,
+      clockAfterSleep: sleptClock,
+      dayAdvanced: sleptDay === dayBefore + 1,
+      hpAfterSleep: sleptHp,
+      healedWhileSleeping: sleptHp > hpBefore,
+      cooked: (api.state.inventory.cookedMeat ?? 0) >= 1,
+      rawLeft: api.state.inventory.rawMeat ?? 0,
+    };
+  }
 }
 
 const combatOk =
@@ -197,6 +253,24 @@ const deathOk =
   death.hpAfterRetry === 100 &&
   death.killsAfterRetry === 0;
 
+const survivalOk =
+  !!survival &&
+  survival.food > 60 &&
+  survival.water > 60 &&
+  survival.bleeding === 0 &&
+  typeof survival.savedFood === "number" &&
+  survival.status.indexOf("Bleeding") < 0 &&
+  survival.weather !== "";
+
+const campOk =
+  !!camp &&
+  typeof camp.clockAfterSleep === "number" &&
+  Math.abs(camp.clockAfterSleep - 7 * 60) < 3 &&
+  camp.dayAdvanced === true &&
+  camp.healedWhileSleeping === true &&
+  camp.cooked === true &&
+  camp.rawLeft === 0;
+
 const lootOk =
   !!lootFlow &&
   lootFlow.lootPopupVisible === true &&
@@ -211,8 +285,10 @@ const out = {
   ok:
     diag.startsWith("running") &&
     errors.length === 0 &&
-    interactToast === "Nothing to search here" &&
+    interactToast === "Nothing to cook" &&
     lootOk &&
+    survivalOk &&
+    campOk &&
     combatOk &&
     deathOk,
   diag,
@@ -230,6 +306,10 @@ const out = {
   lootFlow,
   combat,
   combatOk,
+  survival,
+  survivalOk,
+  camp,
+  campOk,
   death,
   deathOk,
   newRunWorks: seedBefore !== seedAfter && seedAfter.startsWith("seed "),
@@ -242,6 +322,7 @@ const out = {
         hasDiscovered: Array.isArray(saved.discovered),
         hasHp: typeof saved.player?.hp === "number",
         hasKills: typeof saved.kills === "number",
+      hasVitals: typeof saved.vitals?.food === "number" && typeof saved.vitals?.stamina === "number",
       }
     : null,
 };

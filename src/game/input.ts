@@ -4,8 +4,10 @@ export interface InputSource {
   read(): InputState;
   consumeInteract(): boolean;
   consumeHeal(): boolean;
+  consumeUse(): "eat" | "drink" | "bandage" | "meds" | null;
   triggerAttack(): void;
   triggerHeal(): void;
+  triggerUse(what: "eat" | "drink" | "bandage" | "meds"): void;
 }
 
 export function createInput(target: HTMLElement): InputSource {
@@ -13,13 +15,20 @@ export function createInput(target: HTMLElement): InputSource {
   let interact = false;
   let attackQueued = false;
   let healQueued = false;
+  let useQueued: "eat" | "drink" | "bandage" | "meds" | null = null;
   const touch = { active: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0, dist: 0 };
 
   const onKeyDown = (e: KeyboardEvent): void => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
     keys.add(e.key.toLowerCase());
     if ((e.key === "e" || e.key === "E") && !e.repeat) interact = true;
-    if ((e.key === "q" || e.key === "Q") && !e.repeat) healQueued = true;
+    if ((e.key === "q" || e.key === "Q" || e.key === "c" || e.key === "C") && !e.repeat) healQueued = true;
+    if (!e.repeat) {
+      const k = e.key.toLowerCase();
+      if (k === "z") useQueued = "eat";
+      else if (k === "x") useQueued = "drink";
+      else if (k === "v") useQueued = "meds";
+    }
   };
   const onKeyUp = (e: KeyboardEvent): void => {
     keys.delete(e.key.toLowerCase());
@@ -108,11 +117,20 @@ export function createInput(target: HTMLElement): InputSource {
       healQueued = false;
       return true;
     },
+    consumeUse(): "eat" | "drink" | "bandage" | "meds" | null {
+      const what = useQueued;
+      useQueued = null;
+      return what;
+    },
     triggerAttack(): void {
       attackQueued = true;
     },
     triggerHeal(): void {
       healQueued = true;
+    },
+    triggerUse(what): void {
+      if (what === "bandage") healQueued = true;
+      else useQueued = what;
     },
   };
 }

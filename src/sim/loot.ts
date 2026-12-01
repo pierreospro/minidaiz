@@ -12,6 +12,9 @@ export const ITEMS: Record<string, ItemDef> = {
   cannedBeans: { id: "cannedBeans", name: "Canned Beans", kind: "food" },
   driedMeat: { id: "driedMeat", name: "Dried Meat", kind: "food" },
   energyBar: { id: "energyBar", name: "Energy Bar", kind: "food" },
+  berries: { id: "berries", name: "Wild Berries", kind: "food" },
+  rawMeat: { id: "rawMeat", name: "Raw Meat", kind: "food" },
+  cookedMeat: { id: "cookedMeat", name: "Cooked Meat", kind: "food" },
   waterBottle: { id: "waterBottle", name: "Water Bottle", kind: "water" },
   soda: { id: "soda", name: "Soda Can", kind: "water" },
   bandage: { id: "bandage", name: "Bandage", kind: "med" },
@@ -62,6 +65,7 @@ const TABLES: Record<ContainerKind, Roll[]> = {
     { id: "scrap", w: 2, min: 1, max: 3 },
     { id: "cloth", w: 2, min: 1, max: 3 },
     { id: "energyBar", w: 1, min: 1, max: 2 },
+    { id: "berries", w: 1, min: 1, max: 3 },
   ],
   barrel: [
     { id: "waterBottle", w: 3, min: 1, max: 3 },
@@ -80,6 +84,7 @@ const TABLES: Record<ContainerKind, Roll[]> = {
   ],
   backpack: [
     { id: "energyBar", w: 3, min: 1, max: 2 },
+    { id: "berries", w: 2, min: 1, max: 3 },
     { id: "waterBottle", w: 2, min: 1, max: 2 },
     { id: "bandage", w: 2, min: 1, max: 1 },
     { id: "pistolAmmo", w: 2, min: 4, max: 10 },
@@ -89,6 +94,7 @@ const TABLES: Record<ContainerKind, Roll[]> = {
   locker: [
     { id: "bandage", w: 3, min: 1, max: 2 },
     { id: "antibiotics", w: 2, min: 1, max: 1 },
+    { id: "rawMeat", w: 1, min: 1, max: 1 },
     { id: "painkillers", w: 2, min: 1, max: 2 },
     { id: "pistolAmmo", w: 2, min: 6, max: 14 },
     { id: "shells", w: 1, min: 2, max: 6 },
