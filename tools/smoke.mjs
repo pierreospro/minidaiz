@@ -90,7 +90,7 @@ if (api) {
   const lootRows = lootEl ? lootEl.querySelectorAll(".loot-row").length : 0;
   let savedInv = null;
   try {
-    const raw = window.localStorage.getItem("minidaiz.save.v4");
+    const raw = window.localStorage.getItem("minidaiz.save.v8");
     savedInv = raw ? JSON.parse(raw).inventory.length : null;
   } catch {
     savedInv = "blocked";
@@ -124,9 +124,9 @@ if (api) {
 
   api.spawnZombie(api.state.player.x + 20, api.state.player.y, "walker");
   for (let i = 0; i < 6; i++) {
-    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: " " }));
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "j" }));
     await wait(120);
-    window.dispatchEvent(new window.KeyboardEvent("keyup", { key: " " }));
+    window.dispatchEvent(new window.KeyboardEvent("keyup", { key: "j" }));
     await wait(380);
   }
   await wait(400);
@@ -135,6 +135,13 @@ if (api) {
     hpAfter,
     hpHealed,
     kills: api.state.kills,
+    mag: api.state.weapons[0]?.mag ?? null,
+    ammo: api.state.inventory.pistolAmmo ?? 0,
+    aimActive: api.state.aimActive,
+    dir: api.state.player.dir,
+    targetHp: api.state.zombies[0]?.hp ?? null,
+    targetX: api.state.zombies[0]?.x ?? null,
+    playerX: api.state.player.x,
     alive: api.aliveZombies(),
     corpses: api.zombies().filter((z) => z.dead).length,
     hpDom: doc.getElementById("hpnum")?.textContent ?? "",
@@ -151,7 +158,7 @@ if (api) {
   const deathVisible = deathEl ? !deathEl.hidden : null;
   let saveCleared = null;
   try {
-    saveCleared = window.localStorage.getItem("minidaiz.save.v4") === null;
+    saveCleared = window.localStorage.getItem("minidaiz.save.v8") === null;
   } catch {
     saveCleared = "blocked";
   }
@@ -173,7 +180,7 @@ const seedAfter = doc.getElementById("seed")?.textContent ?? "";
 
 let saved = null;
 try {
-  const raw = window.localStorage.getItem("minidaiz.save.v4");
+  const raw = window.localStorage.getItem("minidaiz.save.v8");
   saved = raw ? JSON.parse(raw) : null;
 } catch {
   saved = "blocked";
@@ -188,7 +195,7 @@ if (api) {
   api.useWater();
   api.heal();
   await wait(250);
-  const raw = window.localStorage.getItem("minidaiz.save.v4");
+  const raw = window.localStorage.getItem("minidaiz.save.v8");
   const sv = raw ? JSON.parse(raw) : null;
   survival = {
     food: api.state.vitals.food,
@@ -235,6 +242,94 @@ if (api) {
   }
 }
 
+let baseFlow = null;
+if (api) {
+  const before = api.state.inventory.wood ?? 0;
+  const props = api.props();
+  const tree = props.find((p) => p.kind === "tree" || p.kind === "pine" || p.kind === "deadTree");
+  let gathered = false;
+  if (tree) {
+    api.teleport(tree.x - 18, tree.y);
+    gathered = api.gatherNear();
+  }
+  const after = api.state.inventory.wood ?? 0;
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "b" }));
+  await wait(200);
+  const buildEl = doc.getElementById("build");
+  const visible = !!buildEl && buildEl.classList.contains("show");
+  const rows = doc.querySelectorAll("#buildlist .build-row").length;
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  await wait(150);
+  const closed = !!buildEl && !buildEl.classList.contains("show");
+  baseFlow = {
+    gathered,
+    woodBefore: before,
+    woodAfter: after,
+    buildVisible: visible,
+    buildRows: rows,
+    buildClosed: closed,
+    gear: doc.getElementById("wname")?.textContent ?? "",
+    ammo: doc.getElementById("wammo")?.textContent ?? "",
+    res: doc.getElementById("res")?.textContent ?? "",
+  };
+}
+
+let truck = null;
+if (api) {
+  const v0 = api.state.vehicle;
+  if (v0) {
+    api.teleport(v0.x, v0.y);
+    await wait(120);
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "t" }));
+    await wait(150);
+    const entered = api.state.driving;
+    const fuel0 = api.state.vehicle.fuel;
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "w" }));
+    await wait(700);
+    window.dispatchEvent(new window.KeyboardEvent("keyup", { key: "w" }));
+    await wait(150);
+    const fuel1 = api.state.vehicle.fuel;
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "t" }));
+    await wait(150);
+    truck = {
+      hasVehicle: true,
+      entered,
+      exited: api.state.driving === false,
+      burnedFuel: fuel1 < fuel0,
+      hud: doc.getElementById("veh")?.textContent ?? "",
+    };
+  } else {
+    truck = { hasVehicle: false };
+  }
+}
+
+let people = null;
+if (api) {
+  const dog = api.dog();
+  if (dog) {
+    api.teleport(dog.x, dog.y);
+    api.give("cookedMeat", 1);
+    const recruited = api.recruitDog();
+    api.give("cloth", 4);
+    const beforeBandage = api.state.inventory.bandage ?? 0;
+    const traded = api.trade(0);
+    const questAccepted = api.quest() === 1;
+    api.give("cloth", 3);
+    const questDone = api.quest() === 2;
+    const tpos = api.traderPos();
+    people = {
+      recruited,
+      dogRecruited: api.state.dog?.recruited ?? false,
+      traded,
+      bandageGain: (api.state.inventory.bandage ?? 0) - beforeBandage,
+      questAccepted,
+      questDone,
+      scope: api.state.inventory.scope ?? 0,
+      traderX: tpos.x,
+    };
+  }
+}
+
 const combatOk =
   !!combat &&
   combat.hpAfter === 70 &&
@@ -271,6 +366,35 @@ const campOk =
   camp.cooked === true &&
   camp.rawLeft === 0;
 
+const peopleOk =
+  !!people &&
+  people.recruited === true &&
+  people.dogRecruited === true &&
+  people.traded === true &&
+  people.bandageGain >= 2 &&
+  people.questAccepted === true &&
+  people.questDone === true &&
+  people.scope >= 1;
+
+const truckOk =
+  !!truck &&
+  truck.hasVehicle === true &&
+  truck.entered === true &&
+  truck.exited === true &&
+  truck.burnedFuel === true &&
+  truck.hud.includes("fuel");
+
+const baseOk =
+  !!baseFlow &&
+  baseFlow.gathered === true &&
+  baseFlow.woodAfter > baseFlow.woodBefore &&
+  baseFlow.buildVisible === true &&
+  baseFlow.buildRows === 4 &&
+  baseFlow.buildClosed === true &&
+  baseFlow.gear !== "" &&
+  baseFlow.ammo.includes("/") &&
+  baseFlow.res.includes("Wood");
+
 const lootOk =
   !!lootFlow &&
   lootFlow.lootPopupVisible === true &&
@@ -289,6 +413,9 @@ const out = {
     lootOk &&
     survivalOk &&
     campOk &&
+    baseOk &&
+    truckOk &&
+    peopleOk &&
     combatOk &&
     deathOk,
   diag,
@@ -310,6 +437,12 @@ const out = {
   survivalOk,
   camp,
   campOk,
+  baseFlow,
+  baseOk,
+  truck,
+  truckOk,
+  people,
+  peopleOk,
   death,
   deathOk,
   newRunWorks: seedBefore !== seedAfter && seedAfter.startsWith("seed "),
@@ -323,6 +456,7 @@ const out = {
         hasHp: typeof saved.player?.hp === "number",
         hasKills: typeof saved.kills === "number",
       hasVitals: typeof saved.vitals?.food === "number" && typeof saved.vitals?.stamina === "number",
+      hasWeapons: Array.isArray(saved.weapons) && saved.weapons.length === 3,
       }
     : null,
 };

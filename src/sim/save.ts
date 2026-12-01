@@ -1,12 +1,21 @@
 import type { GameState, Dir } from "./sim";
 import { walkableNear, WORLD_PX, type World } from "./world";
+import {
+  ATTACHMENT_NAME,
+  WEAPONS,
+  createWeapon,
+  magCapacity,
+  type AttachmentId,
+  type WeaponId,
+  type WeaponInstance,
+} from "./weapons";
 
-export const SAVE_KEY = "minidaiz.save.v4";
-export const LEGACY_KEYS = ["minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
-export const SAVE_VERSION = 4;
+export const SAVE_KEY = "minidaiz.save.v8";
+export const LEGACY_KEYS = ["minidaiz.save.v7", "minidaiz.save.v6", "minidaiz.save.v5", "minidaiz.save.v4", "minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
+export const SAVE_VERSION = 8;
 
-export interface SaveV4 {
-  v: 4;
+export interface SaveV8 {
+  v: 8;
   seed: number;
   ticks: number;
   clock: number;
@@ -15,12 +24,21 @@ export interface SaveV4 {
   kills: number;
   vitals: { food: number; water: number; warmth: number; stamina: number; bleeding: number; infection: number };
   inventory: Array<[string, number]>;
+  weapons: Array<{ id: WeaponId; mag: number; condition: number; attachments: AttachmentId[] } | null>;
+  slot: number;
+  structures: Array<{ id: number; kind: string; x: number; y: number; hp: number; fuel: number; growth: number; done: boolean }>;
+  gathered: Array<[number, number]>;
+  vehicle: { x: number; y: number; angle: number; speed: number; fuel: number; hp: number } | null;
+  driving: boolean;
+  dog: { x: number; y: number; hp: number; recruited: boolean; down: boolean } | null;
+  questStage: number;
+  banditSpawned: number[];
   looted: number[];
   discovered: number[];
 }
 
 export function serialize(s: GameState, w: World): string {
-  const sv: SaveV4 = {
+  const sv: SaveV8 = {
     v: SAVE_VERSION,
     seed: s.seed,
     ticks: s.ticks,
@@ -39,6 +57,34 @@ export function serialize(s: GameState, w: World): string {
     inventory: Object.keys(s.inventory)
       .filter((k) => (s.inventory[k] as number) > 0)
       .map((k) => [k, Math.floor(s.inventory[k] as number)] as [string, number]),
+    weapons: s.weapons.map((w) =>
+      w ? { id: w.id, mag: w.mag, condition: w.condition, attachments: w.attachments.slice() } : null,
+    ),
+    slot: s.slot,
+    structures: s.structures.map((st) => ({
+      id: st.id,
+      kind: st.kind,
+      x: st.x,
+      y: st.y,
+      hp: st.hp,
+      fuel: st.fuel,
+      growth: st.growth,
+      done: st.done,
+    })),
+    gathered: Object.keys(s.gathered)
+      .filter((k) => (s.gathered[Number(k)] ?? 0) > s.ticks)
+      .map((k) => [Number(k), s.gathered[Number(k)] as number] as [number, number]),
+    vehicle: s.vehicle
+      ? { x: s.vehicle.x, y: s.vehicle.y, angle: s.vehicle.angle, speed: s.vehicle.speed, fuel: s.vehicle.fuel, hp: s.vehicle.hp }
+      : null,
+    driving: s.driving,
+    dog: s.dog
+      ? { x: s.dog.x, y: s.dog.y, hp: s.dog.hp, recruited: s.dog.recruited, down: s.dog.down }
+      : null,
+    questStage: s.questStage,
+    banditSpawned: Object.keys(s.banditSpawned)
+      .filter((k) => s.banditSpawned[Number(k)])
+      .map(Number),
     looted: w.containers.filter((c) => c.looted).map((c) => c.id),
     discovered: w.pois.filter((p) => p.discovered).map((p) => p.id),
   };
@@ -47,7 +93,7 @@ export function serialize(s: GameState, w: World): string {
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-function readPlayer(p: unknown): SaveV4["player"] | null {
+function readPlayer(p: unknown): SaveV8["player"] | null {
   if (!p || typeof p !== "object") return null;
   const pp = p as Record<string, unknown>;
   if (!finite(pp.x) || !finite(pp.y) || !finite(pp.anim)) return null;
@@ -85,7 +131,7 @@ function readIds(raw: unknown): number[] {
   return out;
 }
 
-function readVitals(raw: unknown): SaveV4["vitals"] {
+function readVitals(raw: unknown): SaveV8["vitals"] {
   const full = { food: 100, water: 100, warmth: 100, stamina: 100, bleeding: 0, infection: 0 };
   if (!raw || typeof raw !== "object") return full;
   const r = raw as Record<string, unknown>;
@@ -100,7 +146,104 @@ function readVitals(raw: unknown): SaveV4["vitals"] {
   };
 }
 
-export function parseSave(raw: string | null): SaveV4 | null {
+function readWeapons(raw: unknown): SaveV8["weapons"] {
+  const out: SaveV8["weapons"] = [null, null, null];
+  if (!Array.isArray(raw)) return [createWeapon("pistol"), null, null];
+  for (let i = 0; i < Math.min(out.length, raw.length); i++) {
+    const w = raw[i];
+    if (!w || typeof w !== "object") continue;
+    const r = w as Record<string, unknown>;
+    const id = r.id;
+    if (typeof id !== "string" || !(id in WEAPONS)) continue;
+    const def = WEAPONS[id as WeaponId];
+    const mag = finite(r.mag) ? Math.max(0, Math.min(Math.round(def.mag * 1.7), Math.floor(r.mag))) : def.mag;
+    const condition = finite(r.condition) ? Math.max(0, Math.min(100, r.condition)) : 100;
+    const attachments: AttachmentId[] = [];
+    if (Array.isArray(r.attachments)) {
+      for (const a of r.attachments) {
+        if (typeof a === "string" && a in ATTACHMENT_NAME && !attachments.includes(a as AttachmentId)) {
+          attachments.push(a as AttachmentId);
+        }
+      }
+    }
+    const w2: WeaponInstance = { id: id as WeaponId, mag: Math.min(mag, magCapacity({ id: id as WeaponId, mag: 0, condition, attachments })), condition, attachments };
+    out[i] = w2;
+  }
+  return out;
+}
+
+function readSlot(raw: unknown, weapons: SaveV8["weapons"]): number {
+  const slot = finite(raw) ? Math.floor(raw) : 0;
+  if (slot >= 0 && slot < weapons.length && weapons[slot]) return slot;
+  const first = weapons.findIndex((w) => w);
+  return first >= 0 ? first : 0;
+}
+
+const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator"]);
+
+function readStructures(raw: unknown): SaveV8["structures"] {
+  if (!Array.isArray(raw)) return [];
+  const out: SaveV8["structures"] = [];
+  let nextId = 1;
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const kind = typeof r.kind === "string" && STRUCT_KINDS.has(r.kind) ? r.kind : null;
+    if (!kind || !finite(r.x) || !finite(r.y)) continue;
+    out.push({
+      id: finite(r.id) ? Math.floor(r.id) : nextId,
+      kind,
+      x: Math.max(0, Math.min(WORLD_PX, r.x)),
+      y: Math.max(0, Math.min(WORLD_PX, r.y)),
+      hp: finite(r.hp) ? Math.max(1, Math.min(500, r.hp)) : 60,
+      fuel: finite(r.fuel) ? Math.max(0, r.fuel) : 0,
+      growth: finite(r.growth) ? Math.max(0, Math.min(1, r.growth)) : 0,
+      done: r.done === true,
+    });
+    nextId = Math.max(nextId, out[out.length - 1]!.id + 1);
+  }
+  return out;
+}
+
+function readGathered(raw: unknown): SaveV8["gathered"] {
+  if (!Array.isArray(raw)) return [];
+  const out: SaveV8["gathered"] = [];
+  for (const item of raw) {
+    if (!Array.isArray(item) || item.length < 2) continue;
+    const [i, t] = item;
+    if (finite(i) && finite(t) && i >= 0) out.push([Math.floor(i), Math.max(0, Math.floor(t))]);
+  }
+  return out;
+}
+
+function readVehicle(raw: unknown): SaveV8["vehicle"] {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (!finite(r.x) || !finite(r.y)) return null;
+  return {
+    x: Math.max(20, Math.min(WORLD_PX - 20, r.x)),
+    y: Math.max(16, Math.min(WORLD_PX - 16, r.y)),
+    angle: finite(r.angle) ? r.angle : 0,
+    speed: 0,
+    fuel: finite(r.fuel) ? Math.max(0, Math.min(100, r.fuel)) : 45,
+    hp: finite(r.hp) ? Math.max(0, Math.min(200, r.hp)) : 120,
+  };
+}
+
+function readDog(raw: unknown): SaveV8["dog"] {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (!finite(r.x) || !finite(r.y)) return null;
+  return {
+    x: Math.max(8, Math.min(WORLD_PX - 8, r.x)),
+    y: Math.max(8, Math.min(WORLD_PX - 2, r.y)),
+    hp: finite(r.hp) ? Math.max(0, Math.min(60, r.hp)) : 60,
+    recruited: r.recruited === true,
+    down: r.down === true,
+  };
+}
+
+export function parseSave(raw: string | null): SaveV8 | null {
   if (!raw) return null;
   let data: unknown;
   try {
@@ -127,6 +270,15 @@ export function parseSave(raw: string | null): SaveV4 | null {
       kills: 0,
       vitals: readVitals(null),
       inventory: [],
+      weapons: [createWeapon("pistol"), null, null],
+      slot: 0,
+      structures: [],
+      gathered: [],
+      vehicle: null,
+      driving: false,
+      dog: null,
+      questStage: 0,
+      banditSpawned: [],
       looted: [],
       discovered: [],
     };
@@ -138,6 +290,15 @@ export function parseSave(raw: string | null): SaveV4 | null {
       kills: finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0,
       vitals: readVitals(null),
       inventory: readInventory(d.inventory),
+      weapons: [createWeapon("pistol"), null, null],
+      slot: 0,
+      structures: [],
+      gathered: [],
+      vehicle: null,
+      driving: false,
+      dog: null,
+      questStage: 0,
+      banditSpawned: [],
       looted: readIds(d.looted),
       discovered: readIds(d.discovered),
     };
@@ -150,12 +311,21 @@ export function parseSave(raw: string | null): SaveV4 | null {
     kills,
     vitals: readVitals(d.vitals),
     inventory: readInventory(d.inventory),
+    weapons: readWeapons(d.weapons),
+    slot: readSlot(d.slot, readWeapons(d.weapons)),
+    structures: readStructures(d.structures),
+    gathered: readGathered(d.gathered),
+    vehicle: readVehicle(d.vehicle),
+    driving: d.driving === true && readVehicle(d.vehicle) !== null,
+    dog: readDog(d.dog),
+    questStage: finite(d.questStage) ? Math.max(0, Math.min(2, Math.floor(d.questStage))) : 0,
+    banditSpawned: Array.isArray(d.banditSpawned) ? d.banditSpawned.filter(finite).map((n) => Math.floor(n)) : [],
     looted: readIds(d.looted),
     discovered: readIds(d.discovered),
   };
 }
 
-export function restore(s: GameState, w: World, sv: SaveV4): void {
+export function restore(s: GameState, w: World, sv: SaveV8): void {
   s.seed = sv.seed;
   s.ticks = sv.ticks;
   s.clock = sv.clock;
@@ -173,6 +343,33 @@ export function restore(s: GameState, w: World, sv: SaveV4): void {
   s.vitals.stamina = sv.vitals.stamina;
   s.vitals.bleeding = sv.vitals.bleeding;
   s.vitals.infection = sv.vitals.infection;
+  s.weapons = sv.weapons.map((w) =>
+    w ? { id: w.id, mag: w.mag, condition: w.condition, attachments: w.attachments.slice() } : null,
+  );
+  s.slot = sv.slot;
+  s.reloadT = 0;
+  s.structures = sv.structures.map((st) => ({
+    id: st.id,
+    kind: st.kind as GameState["structures"][number]["kind"],
+    x: st.x,
+    y: st.y,
+    hp: st.hp,
+    fuel: st.fuel,
+    growth: st.growth,
+    done: st.done,
+  }));
+  s.gathered = {};
+  for (const [i, t] of sv.gathered) s.gathered[i] = t;
+  s.vehicle = sv.vehicle
+    ? { x: sv.vehicle.x, y: sv.vehicle.y, angle: sv.vehicle.angle, speed: sv.vehicle.speed, fuel: sv.vehicle.fuel, hp: sv.vehicle.hp }
+    : null;
+  s.driving = sv.vehicle !== null && sv.driving === true;
+  s.dog = sv.dog
+    ? { x: sv.dog.x, y: sv.dog.y, hp: sv.dog.hp, recruited: sv.dog.recruited, down: sv.dog.down, cool: 0, anim: 0 }
+    : null;
+  s.questStage = sv.questStage;
+  s.banditSpawned = {};
+  for (const i of sv.banditSpawned) s.banditSpawned[i] = true;
   const safe = walkableNear(w, s.player.x, s.player.y);
   s.player.x = safe.x;
   s.player.y = safe.y;

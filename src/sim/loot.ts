@@ -1,6 +1,6 @@
 import { mulberry32 } from "../engine/rng";
 
-export type ItemKind = "food" | "water" | "med" | "ammo" | "tool" | "material" | "rare";
+export type ItemKind = "food" | "water" | "med" | "ammo" | "tool" | "material" | "rare" | "weapon";
 
 export interface ItemDef {
   id: string;
@@ -32,6 +32,12 @@ export const ITEMS: Record<string, ItemDef> = {
   fuel: { id: "fuel", name: "Fuel Can", kind: "material" },
   radio: { id: "radio", name: "Radio", kind: "rare" },
   keycard: { id: "keycard", name: "Keycard", kind: "rare" },
+  pistol: { id: "pistol", name: "Makarov", kind: "weapon" },
+  rifle: { id: "rifle", name: "Hunting Rifle", kind: "weapon" },
+  shotgun: { id: "shotgun", name: "Pump Shotgun", kind: "weapon" },
+  scope: { id: "scope", name: "Scope", kind: "tool" },
+  suppressor: { id: "suppressor", name: "Suppressor", kind: "tool" },
+  extMag: { id: "extMag", name: "Extended Mag", kind: "tool" },
 };
 
 export type ContainerKind = "crate" | "barrel" | "car" | "backpack" | "locker";
@@ -66,6 +72,8 @@ const TABLES: Record<ContainerKind, Roll[]> = {
     { id: "cloth", w: 2, min: 1, max: 3 },
     { id: "energyBar", w: 1, min: 1, max: 2 },
     { id: "berries", w: 1, min: 1, max: 3 },
+    { id: "pistol", w: 1, min: 1, max: 1 },
+    { id: "shotgun", w: 1, min: 1, max: 1 },
   ],
   barrel: [
     { id: "waterBottle", w: 3, min: 1, max: 3 },
@@ -81,6 +89,8 @@ const TABLES: Record<ContainerKind, Roll[]> = {
     { id: "flashlight", w: 1, min: 1, max: 1 },
     { id: "rifleAmmo", w: 1, min: 3, max: 8 },
     { id: "lighter", w: 1, min: 1, max: 1 },
+    { id: "shotgun", w: 1, min: 1, max: 1 },
+    { id: "scope", w: 1, min: 1, max: 1 },
   ],
   backpack: [
     { id: "energyBar", w: 3, min: 1, max: 2 },
@@ -90,6 +100,8 @@ const TABLES: Record<ContainerKind, Roll[]> = {
     { id: "pistolAmmo", w: 2, min: 4, max: 10 },
     { id: "knife", w: 1, min: 1, max: 1 },
     { id: "radio", w: 1, min: 1, max: 1 },
+    { id: "suppressor", w: 1, min: 1, max: 1 },
+    { id: "extMag", w: 1, min: 1, max: 1 },
   ],
   locker: [
     { id: "bandage", w: 3, min: 1, max: 2 },
@@ -99,6 +111,9 @@ const TABLES: Record<ContainerKind, Roll[]> = {
     { id: "pistolAmmo", w: 2, min: 6, max: 14 },
     { id: "shells", w: 1, min: 2, max: 6 },
     { id: "keycard", w: 1, min: 1, max: 1 },
+    { id: "pistol", w: 2, min: 1, max: 1 },
+    { id: "rifle", w: 1, min: 1, max: 1 },
+    { id: "scope", w: 1, min: 1, max: 1 },
   ],
 };
 

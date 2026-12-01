@@ -138,7 +138,43 @@ const cold = shot();
 const coldDiff = diff(clear, cold);
 state.vitals.warmth = 100;
 
+state.structures = [
+  { id: 1, kind: "barricade", x: state.player.x + 54, y: state.player.y - 2, hp: 120, fuel: 0, growth: 0, done: false },
+  { id: 2, kind: "spikes", x: state.player.x - 58, y: state.player.y + 10, hp: 90, fuel: 0, growth: 0, done: false },
+  { id: 3, kind: "crop", x: state.player.x + 20, y: state.player.y + 34, hp: 40, fuel: 0, growth: 1, done: false },
+];
+const built = shot();
+const buildDiff = diff(base, built);
+state.structures = [];
+
+state.vehicle = { x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 40, fuel: 70, hp: 110 };
+state.driving = true;
+const truckShot = shot();
+const truckDiff = diff(base, truckShot);
+state.driving = false;
+state.vehicle = null;
+
+state.dog = { x: state.player.x + 36, y: state.player.y + 12, hp: 60, recruited: true, down: false, cool: 0, anim: 1.2 };
+const dogShot = shot();
+const dogDiff = diff(base, dogShot);
+state.dog = null;
+
+state.tracers = [
+  { x0: state.player.x + 8, y0: state.player.y - 10, x1: state.player.x + 120, y1: state.player.y - 14, life: 0.06, max: 0.07 },
+];
+state.aimActive = true;
+state.aimX = state.player.x + 120;
+state.aimY = state.player.y - 14;
+const aimed = shot();
+const tracerDiff = diff(base, aimed);
+state.tracers = [];
+state.aimActive = false;
+
 const checks = {
+  dogVisible: dogDiff.pixels > 60,
+  truckVisible: truckDiff.pixels > 250,
+  structuresVisible: buildDiff.pixels > 400,
+  tracerVisible: tracerDiff.pixels > 80,
   rainVisible: rainDiff.pixels > 1500 && rainBlue > clearBlue + 1,
   fogVisible: fogDiff.pixels > 8000,
   coldVignette: coldDiff.pixels > 4000,
@@ -177,6 +213,10 @@ console.log(
       windDiff,
       swingDiff,
       corpseDiff,
+      tracerDiff,
+      buildDiff,
+      truckDiff,
+      dogDiff,
       playerScreen: { x: playerScreenX, y: playerScreenY },
     },
     null,

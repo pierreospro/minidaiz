@@ -37,6 +37,18 @@ import {
   spawnZombie,
   useBandage,
 } from "../src/sim/combat";
+import { build, canAfford, gather, gatherableAt, updateStructures } from "../src/sim/base";
+import { enterVehicle, exitVehicle, nearestVehicle, refuel, updateVehicle } from "../src/sim/vehicles";
+import { acceptQuest, claimQuest, recruitDog, trade, updateDog } from "../src/sim/people";
+import {
+  WEAPONS,
+  activeWeapon,
+  attachItem,
+  createWeapon,
+  magCapacity,
+  startReload,
+  switchWeapon,
+} from "../src/sim/weapons";
 import {
   addBleeding,
   addInfection,
@@ -205,6 +217,7 @@ describe("movement", () => {
           right: rnd() < 0.3,
           sprint: rnd() < 0.4,
           attack: false,
+          melee: false,
         };
         step(s, w, inp);
         expect(Number.isFinite(s.player.x)).toBe(true);
@@ -343,7 +356,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(4);
+    expect(sv!.v).toBe(8);
     expect(sv!.vitals.food).toBe(100);
     expect(sv!.inventory).toEqual([]);
     expect(sv!.looted).toEqual([]);
@@ -367,7 +380,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(4);
+    expect(sv!.v).toBe(8);
     expect(sv!.player.hp).toBe(PLAYER_MAX_HP);
     expect(sv!.kills).toBe(0);
     expect(sv!.inventory).toEqual([["scrap", 2]]);
@@ -419,6 +432,7 @@ describe("saves", () => {
         right: rnd() < 0.25,
         sprint: rnd() < 0.3,
         attack: false,
+        melee: false,
       };
       step(s, w, inp);
     }
@@ -426,13 +440,13 @@ describe("saves", () => {
     expect(Number.isFinite(s.clock)).toBe(true);
     expect(Number.isFinite(s.player.anim)).toBe(true);
     expect(SIM_DT * 20000).toBeCloseTo(666.67, 1);
-    expect(Object.keys(s.inventory).length).toBe(3);
+    expect(Object.keys(s.inventory).length).toBe(4);
     expect(s.inventory.bandage).toBe(2);
   });
 });
 
 describe("infected and combat", () => {
-  const attackInput = (): InputState => ({ ...emptyInput(), attack: true });
+  const attackInput = (): InputState => ({ ...emptyInput(), attack: true, melee: true });
 
   it("takes two melee hits to down a walker", () => {
     const w = generateWorld(2024);
@@ -515,6 +529,7 @@ describe("infected and combat", () => {
         right: rnd() < 0.2,
         sprint: rnd() < 0.2,
         attack: rnd() < 0.5,
+        melee: false,
       });
       for (const z of s.zombies) {
         if (z.dead) continue;
@@ -594,6 +609,279 @@ describe("infected and combat", () => {
     expect(s2.vitals.bleeding).toBe(2);
     expect(s2.vitals.infection).toBe(37);
     expect(serialize(s2, w2)).toBe(raw);
+  });
+
+  it("keeps structures and gathered props across a save", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    s.structures.push({ id: 1, kind: "campfire", x: 120, y: 140, hp: 42, fuel: 20, growth: 0, done: false });
+    s.structures.push({ id: 2, kind: "crop", x: 140, y: 140, hp: 40, fuel: 0, growth: 0.55, done: false });
+    s.gathered[7] = 9999;
+    const raw = serialize(s, w);
+    const parsed = parseSave(raw);
+    expect(parsed).not.toBeNull();
+    const w2 = generateWorld(99);
+    const s2 = createState(w2);
+    restore(s2, w2, parsed!);
+    expect(s2.structures.length).toBe(2);
+    expect(s2.structures[0]!.kind).toBe("campfire");
+    expect(s2.structures[0]!.hp).toBe(42);
+    expect(s2.structures[1]!.growth).toBe(0.55);
+    expect(s2.gathered[7]).toBe(9999);
+    expect(serialize(s2, w2)).toBe(raw);
+  });
+
+  it("keeps guns, magazines and attachments across a save", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    s.weapons[0] = { id: "rifle", mag: 3, condition: 62, attachments: ["scope", "extMag"] };
+    s.weapons[1] = { id: "shotgun", mag: 2, condition: 91, attachments: ["suppressor"] };
+    s.slot = 1;
+    s.inventory.rifleAmmo = 14;
+    const raw = serialize(s, w);
+    const parsed = parseSave(raw);
+    expect(parsed).not.toBeNull();
+    const w2 = generateWorld(99);
+    const s2 = createState(w2);
+    restore(s2, w2, parsed!);
+    expect(s2.weapons[0]).toEqual({ id: "rifle", mag: 3, condition: 62, attachments: ["scope", "extMag"] });
+    expect(s2.weapons[1]).toEqual({ id: "shotgun", mag: 2, condition: 91, attachments: ["suppressor"] });
+    expect(s2.slot).toBe(1);
+    expect(serialize(s2, w2)).toBe(raw);
+  });
+});
+
+describe("guns", () => {
+  it("shoots a walker down with the starting pistol", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    s.player.dir = 2;
+    const z = spawnZombie(s, w, s.player.x + 70, s.player.y, "walker");
+    const inp = (): InputState => ({ ...emptyInput(), attack: true });
+    let shots = 0;
+    for (let i = 0; i < 150 && !z.dead; i++) {
+      const mag = activeWeapon(s)?.mag ?? 0;
+      step(s, w, inp());
+      if ((activeWeapon(s)?.mag ?? 0) < mag) shots++;
+    }
+    expect(z.dead).toBe(true);
+    expect(shots).toBeGreaterThanOrEqual(3);
+    expect(s.kills).toBe(1);
+  });
+
+  it("reloads from reserve ammunition", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    s.weapons[0]!.mag = 1;
+    s.inventory.pistolAmmo = 10;
+    expect(startReload(s)).toBe(true);
+    for (let i = 0; i < 50; i++) step(s, w, emptyInput());
+    expect(activeWeapon(s)!.mag).toBe(8);
+    expect(s.inventory.pistolAmmo).toBe(3);
+    expect(startReload(s)).toBe(false);
+  });
+
+  it("switches carried guns and attaches scopes and extended mags", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.weapons[1] = createWeapon("rifle");
+    expect(switchWeapon(s, 1)).toBe(true);
+    expect(activeWeapon(s)!.id).toBe("rifle");
+    expect(switchWeapon(s, 2)).toBe(false);
+    const rifle = s.weapons[1]!;
+    attachItem(s, "extMag", rifle);
+    expect(magCapacity(rifle)).toBe(Math.round(WEAPONS.rifle.mag * 1.6));
+    attachItem(s, "scope", rifle);
+    expect(rifle.attachments).toContain("scope");
+  });
+
+  it("loud guns pull infected from further than a pistol", () => {
+    const quiet = generateWorld(2024);
+    const a = createState(quiet);
+    a.spawnTimer = 1e9;
+    a.player.dir = 2;
+    const zq = spawnZombie(a, quiet, a.player.x + 700, a.player.y, "walker");
+    step(a, quiet, { ...emptyInput(), attack: true });
+    expect(zq.state).toBe("wander");
+
+    const loud = generateWorld(2024);
+    const b = createState(loud);
+    b.spawnTimer = 1e9;
+    b.player.dir = 2;
+    b.weapons[0] = createWeapon("rifle");
+    const zl = spawnZombie(b, loud, b.player.x + 700, b.player.y, "walker");
+    step(b, loud, { ...emptyInput(), attack: true });
+    expect(zl.state).toBe("chase");
+  });
+});
+
+describe("people", () => {
+  it("recruits the dog with cooked meat and it bites infected", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    const d = s.dog!;
+    s.player.x = d.x;
+    s.player.y = d.y;
+    s.inventory.cookedMeat = 1;
+    expect(recruitDog(s)).toBe(true);
+    expect(s.dog!.recruited).toBe(true);
+    expect(s.inventory.cookedMeat).toBeUndefined();
+
+    const z = spawnZombie(s, w, d.x + 24, d.y, "walker");
+    const before = z.hp;
+    for (let i = 0; i < 40; i++) updateDog(s, w, 1 / 30);
+    expect(z.hp).toBeLessThan(before);
+  });
+
+  it("trades resources and completes the cloth quest", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.inventory.cloth = 4;
+    s.inventory.scrap = 3;
+    expect(trade(s, 0)).toBe(true);
+    expect(s.inventory.bandage).toBe(4);
+    expect(s.inventory.cloth).toBe(2);
+    expect(trade(s, 1)).toBe(true);
+    expect(s.inventory.pistolAmmo).toBe(22);
+    acceptQuest(s);
+    s.inventory.cloth = 3;
+    expect(claimQuest(s)).toBe(true);
+    expect(s.questStage).toBe(2);
+    expect(s.inventory.scope).toBe(1);
+    expect(s.inventory.cloth).toBeUndefined();
+  });
+
+  it("spawns bandits when the player reaches a ruin", () => {
+    const w = generateWorld(20261130);
+    const s = createState(w);
+    const ruin = w.pois.find((p) => p.kind === "ruin");
+    expect(ruin).toBeTruthy();
+    s.player.x = ruin!.x + 40;
+    s.player.y = ruin!.y;
+    for (let i = 0; i < 3; i++) step(s, w, emptyInput());
+    expect(s.zombies.some((z) => z.kind === "bandit" && !z.dead)).toBe(true);
+  });
+});
+
+describe("vehicles", () => {
+  it("enters a nearby truck, drives it and burns fuel", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    const v = s.vehicle!;
+    s.player.x = v.x;
+    s.player.y = v.y;
+    expect(nearestVehicle(s)).not.toBeNull();
+    expect(enterVehicle(s)).toBe(true);
+    const x0 = v.x;
+    const fuel0 = v.fuel;
+    for (let i = 0; i < 90; i++) updateVehicle(s, w, 1 / 30, true, false, false, false);
+    expect(v.fuel).toBeLessThan(fuel0);
+    expect(Math.abs(v.x - x0) + Math.abs(v.y - (s.player.y))).toBeGreaterThan(0);
+    expect(s.player.x).toBe(v.x);
+    expect(exitVehicle(s)).toBe(true);
+    expect(s.driving).toBe(false);
+  });
+
+  it("refuels from a fuel can", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.vehicle!.fuel = 10;
+    s.player.x = s.vehicle!.x;
+    s.player.y = s.vehicle!.y;
+    s.inventory.fuel = 1;
+    expect(refuel(s)).toBe(true);
+    expect(s.vehicle!.fuel).toBe(45);
+    expect(s.inventory.fuel).toBeUndefined();
+    expect(refuel(s)).toBe(false);
+  });
+
+  it("runs down infected at speed", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    const v = s.vehicle!;
+    s.driving = true;
+    s.player.x = v.x;
+    s.player.y = v.y;
+    v.angle = 0;
+    v.speed = 110;
+    const z = spawnZombie(s, w, v.x + 18, v.y, "walker");
+    updateVehicle(s, w, 1 / 30, true, false, false, false);
+    expect(z.hp).toBeLessThan(66);
+    expect(z.stagger).toBeGreaterThan(0);
+  });
+});
+
+describe("base building", () => {
+  function openSpot(w: ReturnType<typeof generateWorld>): { x: number; y: number; dir: 0 | 2 } {
+    for (let ty = 40; ty < 280; ty += 2) {
+      for (let tx = 40; tx < 280; tx += 2) {
+        if (w.blocked[ty * 320 + tx] === 1 || w.blocked[ty * 320 + tx + 1] === 1) continue;
+        if (w.blocked[(ty + 1) * 320 + tx] === 1) continue;
+        return { x: tx * 16 + 8, y: ty * 16 + 15, dir: 2 };
+      }
+    }
+    return { x: w.spawn.x, y: w.spawn.y, dir: 2 };
+  }
+
+  it("builds a campfire and spends the materials", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const spot = openSpot(w);
+    s.player.x = spot.x;
+    s.player.y = spot.y;
+    s.player.dir = spot.dir;
+    s.inventory.wood = 10;
+    s.inventory.scrap = 5;
+    expect(canAfford(s, "campfire")).toBe(true);
+    expect(build(s, w, "campfire")).toBe(true);
+    expect(s.structures.length).toBe(1);
+    expect(s.structures[0]!.kind).toBe("campfire");
+    expect(s.inventory.wood).toBe(5);
+    expect(s.inventory.scrap).toBe(3);
+    expect(build(s, w, "campfire")).toBe(false);
+    s.inventory.wood = 0;
+    s.inventory.scrap = 0;
+    expect(canAfford(s, "barricade")).toBe(false);
+  });
+
+  it("gathers wood from a nearby tree and puts it on cooldown", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    let idx = -1;
+    for (let i = 0; i < w.props.length; i++) {
+      const p = w.props[i]!;
+      if (p.kind === "tree" || p.kind === "pine" || p.kind === "deadTree" || p.kind === "log") {
+        idx = i;
+        s.player.x = p.x - 20;
+        s.player.y = p.y;
+        break;
+      }
+    }
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(gatherableAt(s, w)).toBe(idx);
+    expect(gather(s, w, idx)).toBe(true);
+    const wood = s.inventory.wood ?? 0;
+    expect(wood).toBeGreaterThan(0);
+    expect(gather(s, w, idx)).toBe(false);
+    s.ticks += 1801;
+    expect(gather(s, w, idx)).toBe(true);
+  });
+
+  it("spikes bleed infected that stand on them", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.spawnTimer = 1e9;
+    s.structures.push({ id: 1, kind: "spikes", x: s.player.x + 60, y: s.player.y, hp: 90, fuel: 0, growth: 0, done: false });
+    const z = spawnZombie(s, w, s.player.x + 60, s.player.y, "walker");
+    const before = z.hp;
+    for (let i = 0; i < 30; i++) updateStructures(s, w, 1 / 30);
+    expect(z.hp).toBeLessThan(before);
   });
 });
 

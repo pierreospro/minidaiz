@@ -1,4 +1,5 @@
 import { createInput } from "./input";
+import { createAudio } from "./audio";
 import { RENDER_SCALE } from "../render/art";
 import { createRenderer, type Camera } from "../render/renderer";
 import { generateWorld, WORLD_PX, TILE, biomeAt, type World } from "../sim/world";
@@ -34,6 +35,37 @@ import {
   weatherAt,
 } from "../sim/survival";
 import { biomeName } from "../sim/biomes";
+import { enterVehicle, exitVehicle, nearestVehicle, refuel } from "../sim/vehicles";
+import {
+  TRADES,
+  acceptQuest,
+  claimQuest,
+  nearDog,
+  questReady,
+  recruitDog,
+  trade,
+  traderPos,
+} from "../sim/people";
+import {
+  BUILDS,
+  build as placeStructure,
+  canAfford,
+  costString,
+  gather as doGather,
+  gatherLabel,
+  gatherableAt,
+  harvestCrop,
+  nearestCrop,
+} from "../sim/base";
+import {
+  WEAPONS,
+  activeWeapon,
+  ammoFor,
+  magCapacity,
+  startReload,
+  switchWeapon,
+  type WeaponId,
+} from "../sim/weapons";
 import { CONTAINER_NAME, itemName, type LootStack } from "../sim/loot";
 
 const VIEW_W = 480;
@@ -77,6 +109,21 @@ const heatFill = document.getElementById("heatfill");
 const stamFill = document.getElementById("stamfill");
 const statusLine = document.getElementById("statusline");
 const weatherEl = document.getElementById("weather");
+const wNameEl = document.getElementById("wname");
+const wAmmoEl = document.getElementById("wammo");
+const wSymEls = Array.from(document.querySelectorAll<HTMLElement>("#wsyms .wslot"));
+const resEl = document.getElementById("res");
+const buildEl = document.getElementById("build");
+const buildListEl = document.getElementById("buildlist");
+const buildBtn = document.getElementById("buildbtn") as HTMLButtonElement | null;
+const vehEl = document.getElementById("veh");
+const reloadBtn = document.getElementById("reloadbtn") as HTMLButtonElement | null;
+const driveBtn = document.getElementById("drivebtn") as HTMLButtonElement | null;
+const audio = createAudio();
+const tradeEl = document.getElementById("trade");
+const tradeListEl = document.getElementById("tradelist");
+const tradeClose = document.getElementById("tradeclose") as HTMLButtonElement | null;
+const questBtn = document.getElementById("questbtn") as HTMLButtonElement | null;
 const killsEl = document.getElementById("kills");
 const deathEl = document.getElementById("death");
 const deathSub = document.getElementById("deathsub");
@@ -165,6 +212,12 @@ function start(ctx: CanvasRenderingContext2D): void {
   const seenPois = new Set<number>();
   for (const p of world.pois) if (p.discovered) seenPois.add(p.id);
 
+  let lastKills = state.kills;
+  let lastMag = activeWeapon(state)?.mag ?? -1;
+  let lastReloading = false;
+  let lastHp = state.player.hp;
+  let lastPickupAt = 0;
+
   let bannerTimer = 0;
   let toastTimer = 0;
   let lootTimer = 0;
@@ -215,7 +268,148 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (stamFill) stamFill.style.width = `${v.stamina.toFixed(1)}%`;
     if (statusLine) statusLine.textContent = vitalsSummary(state).join(" \u00b7 ");
     if (weatherEl) weatherEl.textContent = weatherAt(state.seed, state.day);
+    const weapon = activeWeapon(state);
+    if (wNameEl) wNameEl.textContent = weapon ? WEAPONS[weapon.id].name : "Unarmed";
+    if (wAmmoEl) {
+      wAmmoEl.textContent = weapon
+        ? `${weapon.mag} / ${Math.max(0, magCapacity(weapon) - weapon.mag)} + ${ammoFor(state, weapon)}`
+        : `${state.vitals.stamina.toFixed(0)} stamina`;
+    }
+    wSymEls.forEach((el, i) => {
+      const carried = state.weapons[i];
+      el.className = `wslot${carried ? " full" : ""}${i === state.slot && carried ? " on" : ""}`;
+      el.textContent = carried ? String(i + 1) : "-";
+    });
+    if (resEl) resEl.textContent = `Wood ${state.inventory.wood ?? 0} \u00b7 Scrap ${state.inventory.scrap ?? 0}`;
+    if (vehEl) {
+      const v = state.vehicle;
+      const near = nearestVehicle(state) ?? (state.driving ? v : null);
+      vehEl.hidden = !near;
+      vehEl.textContent = near ? `Truck ${Math.round(near.hp)}hp \u00b7 fuel ${Math.round(near.fuel)}` : "";
+    }
+    if (buildOpen) refreshBuildList();
   }
+
+  let buildOpen = false;
+  let tradeOpen = false;
+
+  function refreshTradeList(): void {
+    if (!tradeListEl) return;
+    tradeListEl.textContent = "";
+    TRADES.forEach((t, i) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "build-row";
+      row.disabled = (state.inventory[t.give.id] ?? 0) < t.give.n;
+      const name = document.createElement("div");
+      name.className = "bn";
+      name.textContent = t.label;
+      const cost = document.createElement("div");
+      cost.className = "bc";
+      cost.textContent = `you have ${state.inventory[t.give.id] ?? 0}`;
+      row.append(name, cost);
+      row.addEventListener("click", () => {
+        if (trade(state, i)) {
+          refreshTradeList();
+          refreshHud();
+          save();
+        }
+        renderQuestBtn();
+      });
+      tradeListEl.appendChild(row);
+    });
+    renderQuestBtn();
+  }
+
+  function renderQuestBtn(): void {
+    if (!questBtn) return;
+    if (state.questStage === 0) {
+      questBtn.disabled = false;
+      questBtn.textContent = "Accept work: bring 3 cloth for a scope";
+    } else if (state.questStage === 1) {
+      const have = state.inventory.cloth ?? 0;
+      questBtn.disabled = !questReady(state);
+      questBtn.textContent = questReady(state) ? "Hand over 3 cloth: claim scope" : `Bring 3 cloth (${Math.min(3, have)}/3)`;
+    } else {
+      questBtn.disabled = true;
+      questBtn.textContent = "Work complete";
+    }
+  }
+
+  function toggleTrade(open = !tradeOpen): void {
+    tradeOpen = open;
+    if (!tradeEl) return;
+    tradeEl.classList.toggle("show", tradeOpen);
+    if (tradeOpen) refreshTradeList();
+  }
+
+  if (tradeClose) tradeClose.addEventListener("click", () => toggleTrade(false));
+  if (questBtn) {
+    questBtn.addEventListener("click", () => {
+      if (state.questStage === 0) acceptQuest(state);
+      else if (state.questStage === 1 && claimQuest(state)) {
+        /* claimed */
+      }
+      refreshTradeList();
+      refreshHud();
+      save();
+    });
+  }
+
+  function refreshBuildList(): void {
+    if (!buildListEl) return;
+    buildListEl.textContent = "";
+    for (const def of BUILDS) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "build-row";
+      row.disabled = !canAfford(state, def.kind);
+      const left = document.createElement("span");
+      const name = document.createElement("div");
+      name.className = "bn";
+      name.textContent = def.name;
+      const cost = document.createElement("div");
+      cost.className = "bc";
+      cost.textContent = costString(def.kind);
+      left.append(name, cost);
+      const desc = document.createElement("span");
+      desc.className = "bd";
+      desc.textContent = def.desc;
+      row.append(left, desc);
+      row.addEventListener("click", () => tryBuild(def.kind));
+      buildListEl.appendChild(row);
+    }
+  }
+
+  function toggleBuild(open = !buildOpen): void {
+    buildOpen = open;
+    if (!buildEl) return;
+    buildEl.classList.toggle("show", buildOpen);
+    if (buildOpen) refreshBuildList();
+  }
+
+  function tryBuild(kind: (typeof BUILDS)[number]["kind"]): void {
+    if (placeStructure(state, world, kind)) {
+      toggleBuild(false);
+      refreshHud();
+      save();
+    } else {
+      refreshBuildList();
+    }
+  }
+
+  if (buildBtn) {
+    buildBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      toggleBuild();
+    });
+  }
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (buildOpen) toggleBuild(false);
+      if (tradeOpen) toggleTrade(false);
+    }
+  });
   refreshHud();
 
   function showBanner(title: string, sub: string): void {
@@ -300,10 +494,14 @@ function start(ctx: CanvasRenderingContext2D): void {
   }
 
   type Interaction =
+    | { kind: "dog"; label: string }
+    | { kind: "trader"; label: string }
     | { kind: "search"; idx: number; label: string }
     | { kind: "looted"; idx: number; label: string }
     | { kind: "cook"; label: string }
     | { kind: "sleep"; label: string }
+    | { kind: "gather"; idx: number; label: string }
+    | { kind: "harvest"; label: string }
     | null;
 
   function interactionTarget(): Interaction {
@@ -316,10 +514,21 @@ function start(ctx: CanvasRenderingContext2D): void {
           : { kind: "search", idx, label: `Search ${CONTAINER_NAME[c.kind].toLowerCase()}` };
       }
     }
+    if (nearDog(state) && state.dog && !state.dog.recruited) {
+      return { kind: "dog", label: "Feed the dog" };
+    }
+    const tpos = traderPos(world);
+    const tdx = tpos.x - state.player.x;
+    const tdy = tpos.y - state.player.y;
+    if (tdx * tdx + tdy * tdy < 46 * 46) return { kind: "trader", label: "Trade" };
+    const crop = nearestCrop(state);
+    if (crop && crop.growth >= 1) return { kind: "harvest", label: "Harvest berries" };
     if (fireNear(state, world, 52)) {
       return { kind: "cook", label: (state.inventory.rawMeat ?? 0) > 0 ? "Cook meat" : "Warm by the fire" };
     }
     if (nearestTent(48) >= 0) return { kind: "sleep", label: "Sleep until morning" };
+    const g = gatherableAt(state, world);
+    if (g >= 0) return { kind: "gather", idx: g, label: gatherLabel(world, g) };
     return null;
   }
 
@@ -332,6 +541,26 @@ function start(ctx: CanvasRenderingContext2D): void {
     }
     if (target.kind === "looted") {
       showToast("Already searched");
+      return;
+    }
+    if (target.kind === "dog") {
+      recruitDog(state);
+      afterUse();
+      return;
+    }
+    if (target.kind === "trader") {
+      toggleTrade(true);
+      return;
+    }
+    if (target.kind === "gather") {
+      doGather(state, world, target.idx);
+      afterUse();
+      return;
+    }
+    if (target.kind === "harvest") {
+      const crop = nearestCrop(state);
+      if (crop) harvestCrop(state, crop);
+      afterUse();
       return;
     }
     if (target.kind === "cook") {
@@ -372,6 +601,56 @@ function start(ctx: CanvasRenderingContext2D): void {
     showLoot(CONTAINER_NAME[c.kind], res.items);
     refreshHud();
     save();
+  }
+
+  const unlockAudio = (): void => audio.unlock();
+  window.addEventListener("pointerdown", unlockAudio, { once: true });
+  window.addEventListener("keydown", unlockAudio, { once: true });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "m" || e.key === "M") {
+      const on = audio.toggle();
+      showToast(on ? "Sound on" : "Sound off");
+    }
+  });
+
+  wSymEls.forEach((el, i) => {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (switchWeapon(state, i)) {
+        refreshHud();
+        save();
+      }
+    });
+  });
+
+  if (reloadBtn) {
+    reloadBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      startReload(state);
+      refreshHud();
+    });
+  }
+  if (driveBtn) {
+    driveBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (state.driving) exitVehicle(state);
+      else enterVehicle(state);
+      refreshHud();
+      save();
+    });
+  }
+
+  if (canvas) {
+    canvas.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const sx = ((e.clientX - rect.left) / rect.width) * VIEW_W;
+      const sy = ((e.clientY - rect.top) / rect.height) * VIEW_H;
+      state.aimX = cam.x + sx;
+      state.aimY = cam.y + sy;
+      state.aimActive = true;
+    });
   }
 
   if (interactBtn) {
@@ -483,6 +762,67 @@ function start(ctx: CanvasRenderingContext2D): void {
       give(id: string, n: number) {
         state.inventory[id] = (state.inventory[id] ?? 0) + n;
       },
+      giveWeapon(id: WeaponId) {
+        const empty = state.weapons.findIndex((w) => !w);
+        if (empty >= 0) {
+          state.weapons[empty] = { id, mag: WEAPONS[id].mag, condition: 100, attachments: [] };
+          state.slot = empty;
+          return true;
+        }
+        return false;
+      },
+      switchWeapon(slot: number) {
+        return switchWeapon(state, slot);
+      },
+      reload() {
+        return startReload(state);
+      },
+      fire() {
+        input.triggerAttack();
+      },
+      build(kind: "campfire" | "barricade" | "spikes" | "crop") {
+        const ok = placeStructure(state, world, kind);
+        afterUse();
+        return ok;
+      },
+      gatherNear() {
+        const i = gatherableAt(state, world);
+        if (i < 0) return false;
+        const ok = doGather(state, world, i);
+        afterUse();
+        return ok;
+      },
+      recruitDog() {
+        const ok = recruitDog(state);
+        afterUse();
+        return ok;
+      },
+      trader() {
+        toggleTrade(true);
+      },
+      trade(i: number) {
+        const ok = trade(state, i);
+        afterUse();
+        return ok;
+      },
+      quest() {
+        if (state.questStage === 0) acceptQuest(state);
+        else if (state.questStage === 1) claimQuest(state);
+        afterUse();
+        return state.questStage;
+      },
+      dog() {
+        return state.dog ? { ...state.dog } : null;
+      },
+      traderPos() {
+        return traderPos(world);
+      },
+      structs() {
+        return state.structures.map((st) => ({ kind: st.kind, x: st.x, y: st.y, hp: st.hp, growth: st.growth }));
+      },
+      melee() {
+        input.triggerMelee();
+      },
       damage(n: number) {
         state.player.iframe = 0;
         damagePlayer(state, n, state.player.x + 1, state.player.y);
@@ -505,6 +845,9 @@ function start(ctx: CanvasRenderingContext2D): void {
     cam.x = Math.min(WORLD_PX - VIEW_W, Math.max(0, state.player.x - VIEW_W / 2));
     cam.y = Math.min(WORLD_PX - VIEW_H, Math.max(0, state.player.y - VIEW_H / 2));
     prevBiome = biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE));
+    lastKills = state.kills;
+    lastMag = activeWeapon(state)?.mag ?? -1;
+    lastHp = state.player.hp;
     visitedBiomes.clear();
     visitedBiomes.add(prevBiome);
     seenPois.clear();
@@ -571,18 +914,55 @@ function start(ctx: CanvasRenderingContext2D): void {
     acc += elapsedMs / 1000;
 
     const inp = input.read();
+    if (input.consumeBuild()) toggleBuild();
+    if (input.consumeVehicle()) {
+      if (state.driving) exitVehicle(state);
+      else enterVehicle(state);
+      refreshHud();
+      save();
+    }
+    if (input.consumeRefuel()) {
+      refuel(state);
+      refreshHud();
+      save();
+    }
     if (input.consumeInteract()) tryInteract();
     if (input.consumeHeal()) tryHeal();
     let steps = 0;
-    while (acc >= SIM_DT && steps < 8 && !state.dead) {
+    const menuOpen = buildOpen || tradeOpen;
+    if (menuOpen) acc = 0;
+    while (acc >= SIM_DT && steps < 8 && !state.dead && !menuOpen) {
       step(state, world, inp);
       acc -= SIM_DT;
       steps++;
       ticks++;
     }
-    if (steps === 8 || state.dead) acc = 0;
+    if (steps === 8 || state.dead || menuOpen) acc = 0;
 
-    for (const note of drainNotices(state)) showToast(note);
+    for (const note of drainNotices(state)) {
+      showToast(note);
+      const nowMs = performance.now();
+      if (nowMs - lastPickupAt > 90) {
+        if (note.startsWith("+") || note.startsWith("Picked up") || note.startsWith("Traded") || note.startsWith("Loaded")) {
+          audio.play("pickup");
+          lastPickupAt = nowMs;
+        } else if (note.startsWith("Built")) audio.play("build");
+        else if (note.startsWith("Downed") || note.startsWith("Spikes")) audio.play("hit");
+        else if (note.startsWith("The dog")) audio.play("bark");
+      }
+    }
+
+    const weapon = activeWeapon(state);
+    const mag = weapon?.mag ?? -1;
+    if (mag >= 0 && lastMag >= 0 && mag < lastMag) audio.play("shot");
+    lastMag = mag;
+    const reloading = state.reloadT > 0;
+    if (reloading && !lastReloading) audio.play("reload");
+    lastReloading = reloading;
+    if (state.kills > lastKills) audio.play("hit");
+    lastKills = state.kills;
+    if (state.player.hp < lastHp - 0.5) audio.play("hurt");
+    lastHp = state.player.hp;
 
     if (state.dead && !deathShown) {
       deathShown = true;

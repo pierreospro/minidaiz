@@ -200,6 +200,8 @@ function groundFor(biome: number, tx: number, ty: number, seed: number): number 
       return r < 0.55 ? G.Dirt : G.GrassDark;
     case BIOME.Highlands:
       return r < 0.3 ? G.GrassDark : G.Grass;
+    case BIOME.Burnt:
+      return r < 0.6 ? G.Dirt : G.GrassDark;
     default:
       return r < 0.14 ? G.GrassDark : G.Grass;
   }
@@ -343,6 +345,8 @@ export function generateWorld(seed: number): World {
         return r < 0.5 ? "ruin" : "camp";
       case BIOME.Marsh:
         return r < 0.5 ? "ruin" : "hunt";
+      case BIOME.Burnt:
+        return r < 0.55 ? "ruin" : "convoy";
       default:
         return r < 0.34 ? "camp" : r < 0.67 ? "convoy" : "drop";
     }
@@ -472,6 +476,12 @@ export function generateWorld(seed: number): World {
           if (r < 0.05) addProp("rock", x, y, Math.floor(hash2(x, y, seed + 5) * 2));
           else if (r < 0.062) addProp("pine", x, y, v);
           else if (r < 0.072) addProp("deadTree", x, y, v);
+          break;
+        case BIOME.Burnt:
+          if (r < 0.075) addProp("deadTree", x, y, v);
+          else if (r < 0.12) addProp("rock", x, y, Math.floor(hash2(x, y, seed + 5) * 2));
+          else if (r < 0.15) addProp("log", x, y, v);
+          else if (r < 0.175) addProp("bush", x, y, v);
           break;
         case BIOME.Farmland:
           if (r < 0.012) addProp("tree", x, y, v);

@@ -1,10 +1,11 @@
 import { buildArt, type Art, type Ctx, type Factory, type Sprite } from "./art";
 import { hash2 } from "../engine/rng";
-import { nightAmount, REACH, type GameState } from "../sim/sim";
+import { nightAmount, REACH, type GameState, type Structure } from "../sim/sim";
 import type { Zombie } from "../sim/combat";
 import { BIOME_INFO, biomeName } from "../sim/biomes";
 import { G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
 import { weatherAt } from "../sim/survival";
+import { traderPos } from "../sim/people";
 
 export interface Viewport {
   w: number;
@@ -235,16 +236,87 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
   }
 
+  function drawStructure(ctx: Ctx, st: Structure, ox: number, oy: number, elapsed: number): void {
+    if (st.kind === "campfire") {
+      ctx.fillStyle = "rgba(60,50,44,0.9)";
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.ellipse(ox + Math.cos(a) * 8, oy - 1 + Math.sin(a) * 4, 3.4, 2.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawFire(ctx, ox, oy - 3, elapsed);
+      return;
+    }
+    if (st.kind === "barricade") {
+      const damage = Math.max(0, 1 - st.hp / 140);
+      ctx.fillStyle = "#6d4c2f";
+      ctx.fillRect(ox - 13, oy - 20, 5, 22);
+      ctx.fillRect(ox + 8, oy - 20, 5, 22);
+      ctx.fillStyle = damage > 0.5 ? "#73533a" : "#8a6642";
+      for (let i = 0; i < 3; i++) {
+        ctx.save();
+        ctx.translate(ox, oy - 15 + i * 7);
+        ctx.rotate(i % 2 === 0 ? 0.08 : -0.08);
+        ctx.fillRect(-15, -3, 30, 5);
+        ctx.restore();
+      }
+      if (damage > 0.5) {
+        ctx.fillStyle = "rgba(22,16,12,0.6)";
+        ctx.fillRect(ox - 10, oy - 12, 7, 4);
+        ctx.fillRect(ox + 3, oy - 4, 6, 5);
+      }
+      return;
+    }
+    if (st.kind === "spikes") {
+      ctx.fillStyle = "#7b7a70";
+      for (let i = 0; i < 5; i++) {
+        const sx = ox - 12 + i * 6;
+        ctx.beginPath();
+        ctx.moveTo(sx, oy);
+        ctx.lineTo(sx + 3, oy - 10 - (i % 2) * 2);
+        ctx.lineTo(sx + 6, oy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgba(70,30,24,0.5)";
+      ctx.fillRect(ox - 10, oy - 2, 4, 2);
+      return;
+    }
+    ctx.fillStyle = "#4c3826";
+    ctx.beginPath();
+    ctx.ellipse(ox, oy, 13, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const h = 3 + st.growth * 9;
+    ctx.strokeStyle = st.growth >= 1 ? "#a9c766" : "#6f9a4a";
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 5; i++) {
+      const px = ox - 8 + i * 4;
+      ctx.beginPath();
+      ctx.moveTo(px, oy - 1);
+      ctx.lineTo(px + (i % 2 === 0 ? 1.5 : -1.5), oy - 1 - h);
+      ctx.stroke();
+    }
+    if (st.growth >= 1) {
+      ctx.fillStyle = "#c25b54";
+      for (let i = 0; i < 4; i++) ctx.fillRect(ox - 7 + i * 5, oy - 3 - (i % 2) * 2, 2, 2);
+    }
+  }
+
   function drawZombieBody(ctx: Ctx, z: Zombie, ox: number, oy: number, elapsed: number): void {
     if (z.dead) {
       blit(ctx, art.corpse, ox - 15, oy - 12);
       return;
     }
     drawShadow(ctx, ox, oy, 5.5);
-    const frames = z.kind === "runner" ? art.runner : art.zombie;
+    const frames = z.kind === "runner" || z.kind === "bandit" ? art.runner : art.zombie;
     const dir = frames[z.dir] as Sprite[];
     const frame = dir[Math.floor(z.anim) % dir.length] as Sprite;
     blit(ctx, frame, ox - 9, oy - 22);
+    if (z.kind === "bandit") {
+      ctx.fillStyle = "#b8433a";
+      ctx.fillRect(ox - 4, oy - 20, 9, 3);
+    }
 
     if (z.flash > 0) {
       ctx.fillStyle = `rgba(255,240,228,${Math.min(0.65, z.flash * 4).toFixed(3)})`;
@@ -259,7 +331,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const y = oy - 29;
       ctx.fillStyle = "rgba(12,14,12,0.7)";
       ctx.fillRect(x - 0.5, y - 0.5, w + 1, 3.4);
-      ctx.fillStyle = z.kind === "runner" ? "#d0584a" : "#c04b3f";
+      ctx.fillStyle = z.kind === "walker" ? "#c04b3f" : "#d0584a";
       ctx.fillRect(x, y, (w * Math.max(0, z.hp)) / z.maxHp, 2.4);
     }
 
@@ -300,8 +372,9 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     const ctx = target;
     ctx.imageSmoothingEnabled = true;
 
-    const cx = Math.round(cam.x);
-    const cy = Math.round(cam.y);
+    const shakeAmt = state.player.hurtT > 0.05 ? Math.min(3.2, state.player.hurtT * 6) : 0;
+    const cx = Math.round(cam.x + Math.sin(elapsed * 93) * shakeAmt);
+    const cy = Math.round(cam.y + Math.cos(elapsed * 77) * shakeAmt * 0.7);
 
     const tx0 = Math.max(0, Math.floor(cx / TILE));
     const ty0 = Math.max(0, Math.floor(cy / TILE));
@@ -358,6 +431,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       p?: Prop;
       c?: Container;
       z?: Zombie;
+      st?: Structure;
     }
     const drawables: Drawable[] = [];
     for (let i = start; i < end; i++) {
@@ -380,10 +454,47 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       if (ox < -60 || ox > VW + 60) continue;
       drawables.push({ y: z.y, z });
     }
+    for (const st of state.structures) {
+      const oy = Math.round(st.y) - cy;
+      if (oy < -60 || oy > VH + 60) continue;
+      const ox = Math.round(st.x) - cx;
+      if (ox < -60 || ox > VW + 60) continue;
+      drawables.push({ y: st.y, st });
+    }
     drawables.sort((a, b) => a.y - b.y);
 
     const drawPlayer = (): void => {
       playerDrawn = true;
+      if (state.driving && state.vehicle) {
+        const v = state.vehicle;
+        const vx = Math.round(v.x) - cx;
+        const vy = Math.round(v.y) - cy;
+        drawShadow(ctx, vx, vy - 1, 17);
+        ctx.save();
+        ctx.translate(vx, vy - 8);
+        ctx.rotate(v.angle);
+        ctx.fillStyle = "#3f4a41";
+        ctx.beginPath();
+        ctx.roundRect(-19, -9, 38, 18, 3);
+        ctx.fill();
+        ctx.fillStyle = "#5c6a5b";
+        ctx.fillRect(-19, -9, 38, 5);
+        ctx.fillStyle = "#27302b";
+        ctx.fillRect(4, -7, 12, 14);
+        ctx.fillStyle = "#8fa8b8";
+        ctx.fillRect(13, -6, 4, 12);
+        ctx.fillStyle = "#1b1d1c";
+        for (const wx of [-13, 12]) {
+          ctx.fillRect(wx - 4, -12, 8, 4);
+          ctx.fillRect(wx - 4, 8, 8, 4);
+        }
+        if (v.hp < 60) {
+          ctx.fillStyle = "rgba(20,16,14,0.55)";
+          ctx.fillRect(-6, -8, 9, 6);
+        }
+        ctx.restore();
+        return;
+      }
       drawShadow(ctx, playerX, playerY - 1, 6);
       const frameIdx = state.player.moving || state.player.attackT > 0 ? Math.floor(state.player.anim) % 4 : 0;
       const frame = (art.player[state.player.dir] as Sprite[])[frameIdx];
@@ -411,19 +522,108 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         drawContainer(ctx, c, ox, oy, elapsed, near);
       } else if (d.z) {
         drawZombieBody(ctx, d.z, Math.round(d.z.x) - cx, Math.round(d.z.y) - cy, elapsed);
+      } else if (d.st) {
+        drawStructure(ctx, d.st, Math.round(d.st.x) - cx, Math.round(d.st.y) - cy, elapsed);
       }
     }
     if (!playerDrawn) drawPlayer();
+
+    for (const t of state.tracers) {
+      const a = Math.max(0, Math.min(1, t.life / t.max));
+      ctx.strokeStyle = `rgba(247,214,143,${(a * 0.75).toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(t.x0 - cx, t.y0 - cy);
+      ctx.lineTo(t.x1 - cx, t.y1 - cy);
+      ctx.stroke();
+    }
 
     for (const p of state.particles) {
       const ox = p.x - cx;
       const oy = p.y - cy;
       if (ox < -20 || ox > VW + 20 || oy < -20 || oy > VH + 20) continue;
       const a = Math.max(0, Math.min(1, p.life / p.max));
-      ctx.fillStyle = p.kind === "blood" ? `rgba(122,31,26,${(a * 0.9).toFixed(3)})` : `rgba(201,189,162,${(a * 0.55).toFixed(3)})`;
+      if (p.kind === "flash") ctx.fillStyle = `rgba(255,214,128,${(a * 0.95).toFixed(3)})`;
+      else if (p.kind === "spark") ctx.fillStyle = `rgba(236,178,92,${(a * 0.8).toFixed(3)})`;
+      else if (p.kind === "blood") ctx.fillStyle = `rgba(122,31,26,${(a * 0.9).toFixed(3)})`;
+      else ctx.fillStyle = `rgba(201,189,162,${(a * 0.55).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(ox, oy, p.size, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    const trader = traderPos(world);
+    const tpx = Math.round(trader.x) - cx;
+    const tpy = Math.round(trader.y) - cy;
+    if (tpx > -40 && tpx < VW + 40 && tpy > -40 && tpy < VH + 40) {
+      drawShadow(ctx, tpx, tpy, 5);
+      ctx.fillStyle = "#4d4536";
+      ctx.beginPath();
+      ctx.ellipse(tpx, tpy - 10, 5.5, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#c7b08a";
+      ctx.beginPath();
+      ctx.arc(tpx, tpy - 20, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#2c2a24";
+      ctx.fillRect(tpx - 6, tpy - 24, 12, 3);
+      ctx.fillStyle = "#8a7a58";
+      ctx.fillRect(tpx - 9, tpy - 14, 4, 9);
+    }
+
+    const dog = state.dog;
+    if (dog && !dog.down) {
+      const dxp = Math.round(dog.x) - cx;
+      const dyp = Math.round(dog.y) - cy;
+      if (dxp > -40 && dxp < VW + 40 && dyp > -40 && dyp < VH + 40) {
+        drawShadow(ctx, dxp, dyp, 5);
+        const bob = Math.sin(dog.anim) * 1.2;
+        ctx.fillStyle = dog.recruited ? "#8a6136" : "#6f5a44";
+        ctx.beginPath();
+        ctx.ellipse(dxp, dyp - 6 + bob * 0.2, 8, 4.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(dxp + 7, dyp - 9 + bob * 0.2, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#4e3a24";
+        ctx.beginPath();
+        ctx.moveTo(dxp + 5, dyp - 12);
+        ctx.lineTo(dxp + 7, dyp - 15);
+        ctx.lineTo(dxp + 8, dyp - 11);
+        ctx.fill();
+        ctx.strokeStyle = "#6f5433";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(dxp - 8, dyp - 7);
+        ctx.lineTo(dxp - 11, dyp - 11 - bob);
+        ctx.stroke();
+        ctx.strokeStyle = "#4e3a24";
+        ctx.beginPath();
+        ctx.moveTo(dxp - 5, dyp - 2);
+        ctx.lineTo(dxp - 5, dyp + 1);
+        ctx.moveTo(dxp + 4, dyp - 2);
+        ctx.lineTo(dxp + 4, dyp + 1);
+        ctx.stroke();
+      }
+    }
+
+    if (state.aimActive && state.weapons[state.slot]) {
+      const ax = state.aimX - cx;
+      const ay = state.aimY - cy;
+      if (ax > -20 && ax < VW + 20 && ay > -20 && ay < VH + 20) {
+        ctx.strokeStyle = "rgba(240,196,99,0.7)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(ax - 6, ay);
+        ctx.lineTo(ax - 2, ay);
+        ctx.moveTo(ax + 2, ay);
+        ctx.lineTo(ax + 6, ay);
+        ctx.moveTo(ax, ay - 6);
+        ctx.lineTo(ax, ay - 2);
+        ctx.moveTo(ax, ay + 2);
+        ctx.lineTo(ax, ay + 6);
+        ctx.stroke();
+      }
     }
 
     for (let i = start; i < end; i++) {
@@ -500,6 +700,13 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         const oy = Math.round(p.y) - cy;
         if (ox < -90 || ox > VW + 90) continue;
         glow(ox, oy - 4, 92 + Math.sin(elapsed * 7 + i) * 4, 0.85);
+      }
+      for (const st of state.structures) {
+        if (st.kind !== "campfire") continue;
+        const ox = Math.round(st.x) - cx;
+        const oy = Math.round(st.y) - cy;
+        if (ox < -90 || ox > VW + 90) continue;
+        glow(ox, oy - 4, 90, 0.8);
       }
       lc.globalCompositeOperation = "source-over";
       ctx.drawImage(light.canvas, 0, 0, VW, VH);

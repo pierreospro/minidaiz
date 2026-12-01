@@ -1,6 +1,21 @@
 import { blockedAt, WORLD_PX, type World } from "./world";
+import { updateStructures } from "./base";
+import { createVehicle, updateVehicle, type Vehicle } from "./vehicles";
+import { createDog, spawnBandits, updateDog, type Dog } from "./people";
 import type { LootStack } from "./loot";
 import { PLAYER_MAX_HP, updateCombat, type Particle, type Zombie } from "./combat";
+import {
+  WEAPON_ITEM,
+  attachItem,
+  bestAttachmentTarget,
+  carryWeapon,
+  createWeapon,
+  isAttachmentItem,
+  isWeaponItem,
+  updateWeapons,
+  type WeaponInstance,
+} from "./weapons";
+
 import { createVitals, updateVitals, type Vitals } from "./survival";
 
 export const SIM_HZ = 30;
@@ -18,6 +33,7 @@ export interface InputState {
   right: boolean;
   sprint: boolean;
   attack: boolean;
+  melee: boolean;
 }
 
 export interface Player {
@@ -33,6 +49,15 @@ export interface Player {
   attackT: number;
   hurtT: number;
   iframe: number;
+}
+
+export interface Tracer {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  life: number;
+  max: number;
 }
 
 export interface GameState {
@@ -52,6 +77,20 @@ export interface GameState {
   vitals: Vitals;
   structures: Structure[];
   bloodDrops: number;
+  weapons: Array<WeaponInstance | null>;
+  slot: number;
+  reloadT: number;
+  reloadSlot: number;
+  aimX: number;
+  aimY: number;
+  aimActive: boolean;
+  tracers: Tracer[];
+  gathered: Record<number, number>;
+  vehicle: Vehicle | null;
+  driving: boolean;
+  dog: Dog | null;
+  questStage: number;
+  banditSpawned: Record<number, boolean>;
   deathCause: string;
 }
 
@@ -73,6 +112,7 @@ export const emptyInput = (): InputState => ({
   right: false,
   sprint: false,
   attack: false,
+  melee: false,
 });
 
 export function createState(world: World): GameState {
@@ -95,7 +135,7 @@ export function createState(world: World): GameState {
       hurtT: 0,
       iframe: 0,
     },
-    inventory: { bandage: 2, cannedBeans: 2, waterBottle: 2 },
+    inventory: { bandage: 2, cannedBeans: 2, waterBottle: 2, pistolAmmo: 12 },
     zombies: [],
     particles: [],
     notices: [],
@@ -106,6 +146,20 @@ export function createState(world: World): GameState {
     vitals: createVitals(),
     structures: [],
     bloodDrops: 0,
+    weapons: [createWeapon("pistol"), null, null],
+    slot: 0,
+    reloadT: 0,
+    reloadSlot: 0,
+    aimX: 0,
+    aimY: 0,
+    aimActive: false,
+    tracers: [],
+    gathered: {},
+    vehicle: createVehicle(world),
+    driving: false,
+    dog: createDog(world),
+    questStage: 0,
+    banditSpawned: {},
     deathCause: "",
   };
 }
@@ -141,15 +195,26 @@ export function step(s: GameState, w: World, inp: InputState): void {
   s.player.speed = moving ? speed : 0;
   s.player.anim += moving ? SIM_DT * (inp.sprint ? 12 : 8) : SIM_DT * 2.4;
 
-  if (moving) {
+  if (!s.driving && moving) {
     const nx = s.player.x + dx * speed * SIM_DT;
     const ny = s.player.y + dy * speed * SIM_DT;
     if (!blockedAt(w, nx, s.player.y)) s.player.x = nx;
     if (!blockedAt(w, s.player.x, ny)) s.player.y = ny;
   }
+  updateVehicle(s, w, SIM_DT, inp.up, inp.down, inp.left, inp.right);
 
   s.player.x = Math.min(WORLD_PX - 8, Math.max(8, s.player.x));
   s.player.y = Math.min(WORLD_PX - 2, Math.max(8, s.player.y));
+  for (const st of s.structures) {
+    if (st.kind !== "barricade") continue;
+    const dxs = s.player.x - st.x;
+    const dys = s.player.y - st.y;
+    const ds = Math.hypot(dxs, dys);
+    if (ds < 14 && ds > 0.01) {
+      s.player.x = st.x + (dxs / ds) * 14;
+      s.player.y = st.y + (dys / ds) * 14;
+    }
+  }
 
   for (const poi of w.pois) {
     if (poi.discovered) continue;
@@ -159,7 +224,11 @@ export function step(s: GameState, w: World, inp: InputState): void {
   }
 
   updateVitals(s, w, SIM_DT);
-  updateCombat(s, w, SIM_DT, inp.attack);
+  updateWeapons(s, SIM_DT);
+  updateCombat(s, w, SIM_DT, inp.attack, inp.melee);
+  updateStructures(s, w, SIM_DT);
+  updateDog(s, w, SIM_DT);
+  spawnBandits(s, w);
 }
 
 export function nearestContainer(s: GameState, w: World): number {
@@ -193,8 +262,32 @@ export function searchContainer(s: GameState, w: World, index: number): SearchRe
   if (dx * dx + dy * dy > REACH * REACH) return { ok: false, already: false, items: [] };
   if (c.looted) return { ok: true, already: true, items: [] };
   c.looted = true;
-  for (const stack of c.loot) addItem(s, stack.id, stack.n);
+  for (const stack of c.loot) pickupStack(s, stack.id, stack.n);
   return { ok: true, already: false, items: c.loot.slice() };
+}
+
+export function pickupStack(s: GameState, id: string, n: number): void {
+  if (isWeaponItem(id)) {
+    const count = Math.max(1, Math.floor(n));
+    for (let i = 0; i < count; i++) {
+      const weapon = createWeapon(WEAPON_ITEM[id]!);
+      if (!carryWeapon(s, weapon)) {
+        addItem(s, id, 1);
+        s.notices.push("No free weapon slot");
+      }
+    }
+    return;
+  }
+  if (isAttachmentItem(id)) {
+    const count = Math.max(1, Math.floor(n));
+    for (let i = 0; i < count; i++) {
+      const target = bestAttachmentTarget(s, id);
+      if (target) attachItem(s, id, target);
+      else addItem(s, id, 1);
+    }
+    return;
+  }
+  addItem(s, id, n);
 }
 
 export function addItem(s: GameState, id: string, n: number): void {

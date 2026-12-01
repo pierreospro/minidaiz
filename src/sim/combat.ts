@@ -2,6 +2,16 @@ import { hash2 } from "../engine/rng";
 import { blockedAt, WORLD_PX, type World } from "./world";
 import { itemName, type LootStack } from "./loot";
 import { addBleeding, addInfection, applyDamage, bandage as patchWounds, spendStamina } from "./survival";
+import {
+  WEAPONS,
+  activeWeapon,
+  magCapacity,
+  startReload,
+  weaponDamage,
+  weaponNoise,
+  weaponRange,
+  weaponSpread,
+} from "./weapons";
 import type { Dir, GameState } from "./sim";
 
 export const PLAYER_MAX_HP = 100;
@@ -13,7 +23,7 @@ export const ZOMBIE_MAX = 26;
 export const DAY_TARGET = 8;
 export const NIGHT_TARGET = 15;
 
-export type ZombieKind = "walker" | "runner";
+export type ZombieKind = "walker" | "runner" | "bandit";
 export type ZombieState = "wander" | "chase" | "wind";
 
 export interface Zombie {
@@ -38,7 +48,7 @@ export interface Zombie {
   seed: number;
 }
 
-export type ParticleKind = "blood" | "dust";
+export type ParticleKind = "blood" | "dust" | "flash" | "spark";
 
 export interface Particle {
   x: number;
@@ -62,11 +72,13 @@ interface KindDef {
 const KINDS: Record<ZombieKind, KindDef> = {
   walker: { hp: 66, speed: 23, chase: 43, damage: 9, detect: 176 },
   runner: { hp: 50, speed: 30, chase: 66, damage: 13, detect: 214 },
+  bandit: { hp: 58, speed: 34, chase: 58, damage: 10, detect: 250 },
 };
 
 export const ZOMBIE_NAME: Record<ZombieKind, string> = {
   walker: "Infected",
   runner: "Runner",
+  bandit: "Bandit",
 };
 
 const TAU = Math.PI * 2;
@@ -208,6 +220,18 @@ function moveBody(
 }
 
 function dropOnKill(s: GameState, z: Zombie): void {
+  if (z.kind === "bandit") {
+    const stacks: LootStack[] =
+      hash2(z.seed, 3, s.seed) < 0.55
+        ? [{ id: "pistolAmmo", n: 3 + Math.floor(hash2(z.seed, 4, s.seed) * 4) }]
+        : [{ id: "bandage", n: 1 }];
+    if (hash2(z.seed, 5, s.seed) < 0.45) stacks.push({ id: "scrap", n: 1 });
+    for (const stack of stacks) {
+      s.inventory[stack.id] = (s.inventory[stack.id] ?? 0) + stack.n;
+      s.notices.push(`+${stack.n}x ${itemName(stack.id)}`);
+    }
+    return;
+  }
   const roll = hash2(z.seed, s.kills, s.seed);
   if (roll > 0.62) return;
   const pick = hash2(z.seed, s.ticks, s.seed ^ 0xabc);
@@ -220,15 +244,21 @@ function dropOnKill(s: GameState, z: Zombie): void {
   s.notices.push(`+${stack.n}x ${itemName(stack.id)}`);
 }
 
-function hitZombie(s: GameState, w: World, z: Zombie, dir: Dir, damage: number): void {
+function applyHit(
+  s: GameState,
+  w: World,
+  z: Zombie,
+  damage: number,
+  fx: number,
+  fy: number,
+  push: number,
+  blood: number,
+): void {
   z.hp -= damage;
   z.flash = 0.16;
   z.stagger = 0.16;
-  z.aggro = 6;
-  addParticles(s, z.x, z.y - 8, 6, "blood", z.seed ^ s.ticks);
-
-  const [fx, fy] = facing(dir);
-  const push = 13;
+  z.aggro = 8;
+  addParticles(s, z.x, z.y - 8, blood, "blood", z.seed ^ s.ticks);
   const nx = z.x + fx * push;
   const ny = z.y + fy * push;
   if (!blockedAt(w, nx, z.y)) z.x = nx;
@@ -244,6 +274,11 @@ function hitZombie(s: GameState, w: World, z: Zombie, dir: Dir, damage: number):
     addParticles(s, z.x, z.y - 6, 12, "blood", z.seed ^ 0x77);
     dropOnKill(s, z);
   }
+}
+
+function hitZombie(s: GameState, w: World, z: Zombie, dir: Dir, damage: number): void {
+  const [fx, fy] = facing(dir);
+  applyHit(s, w, z, damage, fx, fy, 13, 6);
 }
 
 function playerMelee(s: GameState, w: World): void {
@@ -270,6 +305,113 @@ function playerMelee(s: GameState, w: World): void {
   }
 
   addParticles(s, p.x + fx * 20, p.y - 9 + fy * 12, hit > 0 ? 2 : 5, hit > 0 ? "blood" : "dust", s.ticks);
+}
+
+function aimAngle(s: GameState): number {
+  const p = s.player;
+  if (s.aimActive) {
+    const dx = s.aimX - p.x;
+    const dy = s.aimY - (p.y - 10);
+    if (dx * dx + dy * dy > 36) return Math.atan2(dy, dx);
+  }
+  const [fx, fy] = facing(p.dir);
+  return Math.atan2(fy, fx);
+}
+
+function wakeZombies(s: GameState, x: number, y: number, radius: number): void {
+  const r2 = radius * radius;
+  for (const z of s.zombies) {
+    if (z.dead) continue;
+    const dx = z.x - x;
+    const dy = z.y - y;
+    if (dx * dx + dy * dy <= r2) {
+      z.aggro = 9;
+      z.state = "chase";
+      z.timer = 0.6;
+    }
+  }
+}
+
+function gunshot(s: GameState, w: World): boolean {
+  const p = s.player;
+  const weapon = activeWeapon(s);
+  if (!weapon || s.dead || p.attackCd > 0 || s.reloadT > 0) return false;
+  const def = WEAPONS[weapon.id];
+  if (weapon.mag <= 0) {
+    startReload(s);
+    return false;
+  }
+  const angle = aimAngle(s);
+  const spread = weaponSpread(weapon, p.moving ? 1.7 : 1);
+  const range = weaponRange(weapon);
+  const dmg = weaponDamage(weapon);
+  const soft: Array<[number, number]> = [];
+  for (const prop of w.props) {
+    if (prop.kind === "fire" || prop.kind === "bush" || prop.kind === "flower" || prop.kind === "reed") {
+      soft.push([prop.x, prop.y]);
+    }
+  }
+  const softBlocked = (sx: number, sy: number): boolean => {
+    for (const [fx, fy] of soft) {
+      const dx = fx - sx;
+      const dy = fy - sy;
+      if (dx * dx + dy * dy < 144) return true;
+    }
+    return false;
+  };
+  const ox = p.x + Math.cos(angle) * 11;
+  const oy = p.y - 10 + Math.sin(angle) * 8;
+  p.dir = Math.abs(Math.cos(angle)) > Math.abs(Math.sin(angle)) ? (Math.cos(angle) > 0 ? 2 : 3) : Math.sin(angle) > 0 ? 0 : 1;
+  p.attackCd = def.cooldown;
+  p.attackT = 0.12;
+  weapon.mag -= 1;
+  weapon.condition = Math.max(0, weapon.condition - 0.45);
+
+  for (let pellet = 0; pellet < def.pellets; pellet++) {
+    const jitter = (hash2(s.ticks, pellet * 31 + 7, s.seed) - 0.5) * spread;
+    const a = angle + jitter;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    let endX = ox + ca * range;
+    let endY = oy + sa * range;
+    let hit: Zombie | null = null;
+    let hitDist = range;
+    for (let d = 10; d <= range; d += 6) {
+      const sx = ox + ca * d;
+      const sy = oy + sa * d;
+      if (blockedAt(w, sx, sy) && !softBlocked(sx, sy)) {
+        endX = sx;
+        endY = sy;
+        break;
+      }
+      for (const z of s.zombies) {
+        if (z.dead) continue;
+        const dx = z.x - sx;
+        const dy = z.y - 9 - sy;
+        if (dx * dx + dy * dy <= 81) {
+          hit = z;
+          hitDist = d;
+          break;
+        }
+      }
+      if (hit) {
+        endX = ox + ca * d;
+        endY = oy + sa * d;
+        break;
+      }
+    }
+    if (hit) {
+      const falloff = 1 - 0.35 * (hitDist / range);
+      applyHit(s, w, hit, dmg * falloff * (def.pellets > 1 ? 0.9 : 1), ca, sa, def.kick * 2.2, def.pellets > 1 ? 3 : 7);
+    }
+    s.tracers.push({ x0: ox, y0: oy, x1: endX, y1: endY, life: 0.07, max: 0.07 });
+  }
+
+  addParticles(s, ox, oy, 2, "flash", s.ticks ^ 0x5a);
+  addParticles(s, p.x + Math.cos(angle) * 9, p.y - 12, 2, "spark", s.ticks ^ 0x33);
+  s.bloodDrops += 0;
+  wakeZombies(s, p.x, p.y, weaponNoise(weapon));
+  return true;
 }
 
 export function damagePlayer(
@@ -439,7 +581,7 @@ function separate(s: GameState, w: World): void {
   }
 }
 
-export function updateCombat(s: GameState, w: World, dt: number, attack: boolean): void {
+export function updateCombat(s: GameState, w: World, dt: number, attack: boolean, melee = false): void {
   const p = s.player;
   p.attackCd = Math.max(0, p.attackCd - dt);
   p.attackT = Math.max(0, p.attackT - dt);
@@ -450,7 +592,14 @@ export function updateCombat(s: GameState, w: World, dt: number, attack: boolean
 
   if (s.dead) return;
 
-  if (attack) playerMelee(s, w);
+  if (melee) playerMelee(s, w);
+  else if (attack) {
+    if (activeWeapon(s)) gunshot(s, w);
+    else playerMelee(s, w);
+  }
+
+  for (const t of s.tracers) t.life -= dt;
+  if (s.tracers.length && s.tracers[0]!.life <= 0) s.tracers = s.tracers.filter((t) => t.life > 0);
 
   s.spawnTimer -= dt;
   if (s.spawnTimer <= 0) {

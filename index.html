@@ -43,6 +43,37 @@
       #stamfill { background: #9bb36a; }
       #hpnum { font-size: 10.5px; font-variant-numeric: tabular-nums; color: #ece6d8; min-width: 19px; text-align: right; }
       #statusline { font-size: 9.5px; color: #d98a76; letter-spacing: 0.02em; min-height: 0; line-height: 1.3; }
+      #gear { position: absolute; left: 14px; top: 196px; width: 158px; display: flex; flex-direction: column; gap: 4px; padding: 7px 9px; }
+      .gear-row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+      #wname { font-size: 11px; color: #ece6d8; letter-spacing: 0.01em; }
+      #wammo { font-size: 10.5px; font-variant-numeric: tabular-nums; color: #f0c463; }
+      #wsyms { display: flex; gap: 4px; }
+      .wslot { flex: 1; text-align: center; font-size: 9px; padding: 2px 0; border-radius: 4px; background: rgba(232,226,212,0.08); color: rgba(236,230,216,0.45); border: 1px solid transparent; }
+      .wslot.full { color: #ece6d8; background: rgba(232,226,212,0.14); }
+      .wslot.on { border-color: rgba(240,196,99,0.9); color: #f0c463; }
+      .wslot { cursor: pointer; pointer-events: auto; }
+      #res { font-size: 9.5px; color: rgba(236,230,216,0.62); font-variant-numeric: tabular-nums; }
+      #veh { font-size: 9.5px; color: #8fb9c4; font-variant-numeric: tabular-nums; }
+      #veh[hidden] { display: none; }
+      #trade { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.62); z-index: 6; }
+      #trade.show { display: grid; }
+      #tradesheet { width: min(430px, 92vw); background: rgba(13,17,16,0.96); border: 1px solid rgba(232,226,212,0.22); border-radius: 10px; padding: 14px 16px; box-shadow: 0 18px 60px rgba(0,0,0,0.5); }
+      #tradesheet h2 { margin: 0 0 2px; font-size: 14px; letter-spacing: 0.04em; color: #ece6d8; }
+      #tradesheet .sub { font-size: 10px; color: rgba(236,230,216,0.55); margin-bottom: 10px; }
+      #tradeclose { margin-top: 8px; width: 100%; padding: 8px; border-radius: 7px; border: 1px solid rgba(232,226,212,0.2); background: rgba(232,226,212,0.08); color: #ece6d8; font: inherit; font-size: 11px; cursor: pointer; }
+      #questbtn { width: 100%; margin-top: 6px; padding: 8px; border-radius: 7px; border: 1px solid rgba(240,196,99,0.5); background: rgba(240,196,99,0.1); color: #f0c463; font: inherit; font-size: 11px; cursor: pointer; }
+      #questbtn:disabled { opacity: 0.4; cursor: default; }
+      #build { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.62); z-index: 6; }
+      #build.show { display: grid; }
+      #buildsheet { width: min(430px, 92vw); background: rgba(13,17,16,0.96); border: 1px solid rgba(232,226,212,0.22); border-radius: 10px; padding: 14px 16px; box-shadow: 0 18px 60px rgba(0,0,0,0.5); }
+      #buildsheet h2 { margin: 0 0 2px; font-size: 14px; letter-spacing: 0.04em; color: #ece6d8; }
+      #buildsheet .sub { font-size: 10px; color: rgba(236,230,216,0.55); margin-bottom: 10px; }
+      .build-row { display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 7px; border: 1px solid rgba(232,226,212,0.12); background: rgba(232,226,212,0.04); margin-bottom: 6px; text-align: left; width: 100%; color: inherit; font: inherit; cursor: pointer; }
+      .build-row:disabled { opacity: 0.45; cursor: default; }
+      .build-row .bn { font-size: 12px; color: #ece6d8; }
+      .build-row .bc { font-size: 9.5px; color: #f0c463; }
+      .build-row .bd { font-size: 9.5px; color: rgba(236,230,216,0.55); }
+      .build-row .bk { margin-left: auto; font-size: 9px; color: rgba(236,230,216,0.4); text-align: right; }
 
       #stats { position: absolute; left: 14px; bottom: 12px; display: flex; gap: 10px; align-items: center; font-size: 11px; }
       #stats .stat { display: flex; gap: 4px; align-items: baseline; }
@@ -144,6 +175,7 @@
         #banner-title { font-size: 17px; }
         #stats { font-size: 10px; }
         #vitals { width: 132px; top: 82px; }
+        #gear { width: 132px; top: 188px; }
         #readout { min-width: 96px; }
         #sys { gap: 6px; }
       }
@@ -167,6 +199,13 @@
         <div id="statusline"></div>
       </div>
 
+      <div class="panel" id="gear">
+        <div class="gear-row"><span id="wname">Makarov</span><span id="wammo">8 / 0</span></div>
+        <div id="wsyms"><span class="wslot on full">1</span><span class="wslot">2</span><span class="wslot">3</span></div>
+        <div id="res">Wood 0 &middot; Scrap 0</div>
+        <div id="veh" hidden></div>
+      </div>
+
       <div class="panel" id="stats">
         <div class="stat"><span class="k">Bag</span><span class="v" id="inv">0</span></div>
         <div class="stat"><span class="k">Kills</span><span class="v" id="kills">0</span></div>
@@ -180,7 +219,7 @@
 
       <div id="promptwrap">
         <button id="prompt" type="button" hidden><span id="prompt-label">Search supply crate</span></button>
-        <div id="hint"><em>WASD</em> move <span class="dim">&middot;</span> <em>Space</em> attack <span class="dim">&middot;</span> <em>E</em> interact <span class="dim">&middot;</span> <em>Z</em> eat <span class="dim">&middot;</span> <em>X</em> drink <span class="dim">&middot;</span> <em>C</em> bandage <span class="dim">&middot;</span> <em>V</em> meds</div>
+        <div id="hint"><em>WASD</em> move <span class="dim">&middot;</span> <em>Space</em> fire <span class="dim">&middot;</span> <em>J</em> melee <span class="dim">&middot;</span> <em>R</em> reload <span class="dim">&middot;</span> <em>1-3</em> guns <span class="dim">&middot;</span> <em>T</em> drive <span class="dim">&middot;</span> <em>B</em> build <span class="dim">&middot;</span> <em>E</em> interact <span class="dim">&middot;</span> <em>Z/X/C/V</em> eat/drink/bandage/meds</div>
       </div>
 
       <div id="actions">
@@ -189,12 +228,33 @@
           <button id="drinkbtn" type="button">Drink</button>
           <button id="bandagebtn" type="button">Bandage</button>
           <button id="medsbtn" type="button">Meds</button>
+          <button id="buildbtn" type="button">Build</button>
+          <button id="reloadbtn" type="button">Reload</button>
+          <button id="drivebtn" type="button">Drive</button>
         </div>
         <button id="attackbtn" type="button">Attack</button>
       </div>
 
       <div id="banner" hidden><div id="banner-title"></div><div id="banner-sub"></div></div>
       <div id="toast" hidden></div>
+
+      <div id="trade">
+        <div id="tradesheet">
+          <h2>Trader</h2>
+          <div class="sub">Scrap, cloth and food for what keeps you alive.</div>
+          <div id="tradelist"></div>
+          <button id="questbtn" type="button">Ask about work</button>
+          <button id="tradeclose" type="button">Close</button>
+        </div>
+      </div>
+
+      <div id="build">
+        <div id="buildsheet">
+          <h2>Build</h2>
+          <div class="sub">B or Esc to close &middot; E to gather wood, scrap and berries</div>
+          <div id="buildlist"></div>
+        </div>
+      </div>
       <div id="loot" hidden></div>
 
       <div id="diag" hidden>boot</div>

@@ -5,7 +5,13 @@ export interface InputSource {
   consumeInteract(): boolean;
   consumeHeal(): boolean;
   consumeUse(): "eat" | "drink" | "bandage" | "meds" | null;
+  consumeReload(): boolean;
+  consumeSlot(): number | null;
+  consumeBuild(): boolean;
+  consumeVehicle(): boolean;
+  consumeRefuel(): boolean;
   triggerAttack(): void;
+  triggerMelee(): void;
   triggerHeal(): void;
   triggerUse(what: "eat" | "drink" | "bandage" | "meds"): void;
 }
@@ -14,8 +20,14 @@ export function createInput(target: HTMLElement): InputSource {
   const keys = new Set<string>();
   let interact = false;
   let attackQueued = false;
+  let meleeQueued = false;
   let healQueued = false;
   let useQueued: "eat" | "drink" | "bandage" | "meds" | null = null;
+  let reloadQueued = false;
+  let slotQueued: number | null = null;
+  let buildQueued = false;
+  let vehicleQueued = false;
+  let refuelQueued = false;
   const touch = { active: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0, dist: 0 };
 
   const onKeyDown = (e: KeyboardEvent): void => {
@@ -28,6 +40,13 @@ export function createInput(target: HTMLElement): InputSource {
       if (k === "z") useQueued = "eat";
       else if (k === "x") useQueued = "drink";
       else if (k === "v") useQueued = "meds";
+      else if (k === "r") reloadQueued = true;
+      else if (k === "b") buildQueued = true;
+      else if (k === "t") vehicleQueued = true;
+      else if (k === "g") refuelQueued = true;
+      else if (k === "1") slotQueued = 0;
+      else if (k === "2") slotQueued = 1;
+      else if (k === "3") slotQueued = 2;
     }
   };
   const onKeyUp = (e: KeyboardEvent): void => {
@@ -93,7 +112,12 @@ export function createInput(target: HTMLElement): InputSource {
       if (keys.has("a") || keys.has("arrowleft")) inp.left = true;
       if (keys.has("d") || keys.has("arrowright")) inp.right = true;
       if (keys.has("shift")) inp.sprint = true;
-      if (keys.has(" ") || keys.has("j") || keys.has("f")) inp.attack = true;
+      if (keys.has(" ")) inp.attack = true;
+      if (keys.has("j") || keys.has("f")) inp.melee = true;
+      if (meleeQueued) {
+        inp.melee = true;
+        meleeQueued = false;
+      }
       if (attackQueued) {
         inp.attack = true;
         attackQueued = false;
@@ -122,8 +146,36 @@ export function createInput(target: HTMLElement): InputSource {
       useQueued = null;
       return what;
     },
+    consumeReload(): boolean {
+      if (!reloadQueued) return false;
+      reloadQueued = false;
+      return true;
+    },
+    consumeSlot(): number | null {
+      const slot = slotQueued;
+      slotQueued = null;
+      return slot;
+    },
+    consumeBuild(): boolean {
+      if (!buildQueued) return false;
+      buildQueued = false;
+      return true;
+    },
+    consumeVehicle(): boolean {
+      if (!vehicleQueued) return false;
+      vehicleQueued = false;
+      return true;
+    },
+    consumeRefuel(): boolean {
+      if (!refuelQueued) return false;
+      refuelQueued = false;
+      return true;
+    },
     triggerAttack(): void {
       attackQueued = true;
+    },
+    triggerMelee(): void {
+      meleeQueued = true;
     },
     triggerHeal(): void {
       healQueued = true;

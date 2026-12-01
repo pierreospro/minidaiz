@@ -140,6 +140,7 @@ const forest = findSpot(BIOME.Forest);
 const marsh = findSpot(BIOME.Marsh);
 const highlands = findSpot(BIOME.Highlands);
 const farmland = findSpot(BIOME.Farmland);
+const burnt = findSpot(BIOME.Burnt);
 
 const cells: Array<{ label: string; canvas: any }> = [];
 cells.push({ label: `Spawn camp, day 1, Meadow`, canvas: snap(spawn.x, spawn.y + 6, 8 * 60, 8.4) });
@@ -147,9 +148,26 @@ cells.push({ label: `Deep Forest`, canvas: snap(forest.x, forest.y, 10 * 60 + 20
 cells.push({ label: `Marsh`, canvas: snap(marsh.x, marsh.y, 11 * 60 + 10, 32.1) });
 cells.push({ label: `Highlands`, canvas: snap(highlands.x, highlands.y, 12 * 60 + 40, 44.6) });
 cells.push({ label: `Farmland`, canvas: snap(farmland.x, farmland.y, 14 * 60, 56.8) });
+cells.push({ label: `Burnt Reach`, canvas: snap(burnt.x, burnt.y, 15 * 60, 60.4) });
 cells.push({ label: `${poi.name}, point of interest`, canvas: snap(poi.x, poi.y + 36, 15 * 60 + 30, 68.2) });
 cells.push({ label: `Dusk over the Meadow`, canvas: snap(spawn.x, spawn.y + 6, 19 * 60 + 30, 82.4) });
 cells.push({ label: `Night, campfire light`, canvas: snap(spawn.x, spawn.y + 6, 23 * 60 + 5, 96.7) });
+cells.push({
+  label: `Fortified camp, built by hand`,
+  canvas: (() => {
+    state.structures = [
+      { id: 1, kind: "campfire", x: spawn.x + 30, y: spawn.y + 12, hp: 60, fuel: 100, growth: 0, done: false },
+      { id: 2, kind: "barricade", x: spawn.x + 8, y: spawn.y - 34, hp: 120, fuel: 0, growth: 0, done: false },
+      { id: 3, kind: "spikes", x: spawn.x - 34, y: spawn.y + 18, hp: 90, fuel: 0, growth: 0, done: false },
+      { id: 4, kind: "crop", x: spawn.x + 54, y: spawn.y + 30, hp: 40, fuel: 0, growth: 1, done: false },
+      { id: 5, kind: "crop", x: spawn.x - 58, y: spawn.y + 34, hp: 40, fuel: 0, growth: 0.45, done: false },
+    ];
+    const c = snap(spawn.x + 12, spawn.y + 10, 17 * 60 + 45, 106.1);
+    state.structures = [];
+    return c;
+  })(),
+});
+
 
 function findWeather(want: "rain" | "fog"): number {
   for (let d = 2; d < 90; d++) if (weatherAt(seed, d) === want) return d;
@@ -244,6 +262,117 @@ const aftermath = fightShot(10 * 60 + 40, 144.9, () => {
 });
 cells.push({ label: `After the fight`, canvas: aftermath });
 
+placePlayer(spawn.x + 24, spawn.y + 20);
+const rifleShot = fightShot(17 * 60 + 5, 152.4, () => {
+  state.weapons[0] = { id: "rifle", mag: 4, condition: 88, attachments: ["scope"] };
+  state.slot = 0;
+  state.player.dir = 3;
+  state.player.attackT = 0.12;
+  state.aimActive = true;
+  state.aimX = state.player.x - 130;
+  state.aimY = state.player.y - 12;
+  addInfected("walker", state.player.x - 96, state.player.y - 8, 3, (z) => {
+    z.state = "chase";
+    z.hp = 40;
+    z.flash = 0.1;
+  });
+  addInfected("runner", state.player.x - 148, state.player.y + 26, 3, (z) => { z.state = "chase"; });
+  state.tracers.push({ x0: state.player.x - 11, y0: state.player.y - 10, x1: state.player.x - 96, y1: state.player.y - 12, life: 0.06, max: 0.07 });
+  for (let i = 0; i < 5; i++) {
+    state.particles.push({
+      x: state.player.x - 13 - i,
+      y: state.player.y - 12 + (i % 3) - 1,
+      vx: -40 - i * 6,
+      vy: -8 + i * 2,
+      life: 0.18 + i * 0.02,
+      max: 0.4,
+      size: 1.4,
+      kind: "flash",
+    });
+  }
+  state.aimActive = false;
+});
+cells.push({ label: `Rifle shot at the treeline`, canvas: rifleShot });
+
+placePlayer(spawn.x - 20, spawn.y + 40);
+const truckFrame = fightShot(11 * 60 + 30, 160.8, () => {
+  state.vehicle = { x: state.player.x, y: state.player.y, angle: -0.35, speed: 62, fuel: 70, hp: 108 };
+  state.driving = true;
+  state.player.x = state.vehicle.x;
+  state.player.y = state.vehicle.y;
+});
+cells.push({ label: `Truck across the meadow`, canvas: truckFrame });
+
+placePlayer(spawn.x + 30, spawn.y + 24);
+const dogFrame = fightShot(9 * 60 + 10, 168.5, () => {
+  state.dog = { x: state.player.x + 18, y: state.player.y + 6, hp: 60, recruited: true, down: false, cool: 0, anim: 1.4 };
+  addInfected("walker", state.player.x + 70, state.player.y + 20, 3, (z) => { z.state = "chase"; });
+});
+cells.push({ label: `The dog at your heel`, canvas: dogFrame });
+
+placePlayer(spawn.x + 38, spawn.y + 30);
+const traderFrame = fightShot(10 * 60 + 30, 176.2, () => {});
+cells.push({ label: `Trader at the camp`, canvas: traderFrame });
+
+placePlayer(poi.x + 10, poi.y + 30);
+const banditFrame = fightShot(15 * 60, 184.7, () => {
+  addInfected("bandit", state.player.x + 48, state.player.y - 10, 3, (z) => { z.state = "chase"; });
+  addInfected("bandit", state.player.x - 52, state.player.y + 16, 2, (z) => { z.state = "chase"; z.hp = 30; z.flash = 0.1; });
+  state.player.dir = 2;
+  state.player.attackT = 0.12;
+  state.weapons[0] = { id: "pistol", mag: 7, condition: 100, attachments: [] };
+  state.tracers.push({ x0: state.player.x + 10, y0: state.player.y - 10, x1: state.player.x + 48, y1: state.player.y - 12, life: 0.06, max: 0.07 });
+});
+cells.push({ label: `Bandits at the ruin`, canvas: banditFrame });
+
+placePlayer(spawn.x + 8, spawn.y + 18);
+const lastStand = fightShot(21 * 60 + 20, 192.3, () => {
+  state.structures = [
+    { id: 1, kind: "campfire", x: spawn.x + 28, y: spawn.y + 8, hp: 60, fuel: 100, growth: 0, done: false },
+    { id: 2, kind: "barricade", x: spawn.x + 4, y: spawn.y - 32, hp: 90, fuel: 0, growth: 0, done: false },
+    { id: 3, kind: "spikes", x: spawn.x - 30, y: spawn.y + 22, hp: 70, fuel: 0, growth: 0, done: false },
+  ];
+  state.vehicle = { x: spawn.x + 62, y: spawn.y + 34, angle: -0.25, speed: 0, fuel: 48, hp: 96 };
+  state.driving = false;
+  state.dog = { x: spawn.x - 22, y: spawn.y + 30, hp: 52, recruited: true, down: false, cool: 0, anim: 2.1 };
+  state.weapons[0] = { id: "shotgun", mag: 5, condition: 74, attachments: ["suppressor"] };
+  state.player.dir = 2;
+  state.player.attackT = 0.12;
+  state.player.hp = 38;
+  state.player.hurtT = 0.3;
+  state.vitals.food = 46;
+  state.vitals.water = 52;
+  state.vitals.warmth = 64;
+  state.vitals.infection = 18;
+  addInfected("walker", state.player.x + 48, state.player.y - 12, 3, (z) => { z.state = "chase"; });
+  addInfected("walker", state.player.x + 80, state.player.y + 14, 3, (z) => { z.state = "chase"; z.hp = 40; });
+  addInfected("runner", state.player.x - 44, state.player.y + 6, 2, (z) => { z.state = "chase"; z.hp = 24; z.flash = 0.1; });
+  state.tracers.push({ x0: state.player.x + 10, y0: state.player.y - 10, x1: state.player.x + 46, y1: state.player.y - 11, life: 0.06, max: 0.07 });
+  for (let i = 0; i < 7; i++) {
+    state.particles.push({
+      x: state.player.x + 14 + i * 2,
+      y: state.player.y - 11 + (i % 3),
+      vx: 60 + i * 4,
+      vy: -6 + i,
+      life: 0.2 + i * 0.02,
+      max: 0.4,
+      size: 1.3,
+      kind: "flash",
+    });
+  }
+});
+cells.push({ label: `Last stand at the camp`, canvas: lastStand });
+state.structures = [];
+state.vehicle = null;
+state.dog = null;
+state.player.hp = state.player.maxHp;
+state.player.hurtT = 0;
+state.weapons[0] = { id: "pistol", mag: 8, condition: 100, attachments: [] };
+state.weapons[0] = { id: "pistol", mag: 8, condition: 100, attachments: [] };
+state.driving = false;
+state.vehicle = null;
+state.weapons[0] = { id: "pistol", mag: 8, condition: 100, attachments: [] };
+
 const cw = 480;
 const ch = 270;
 const labelH = 22;
@@ -268,18 +397,26 @@ cells.forEach((cell, i) => {
   sctx.font = "12px Roboto, sans-serif";
   sctx.fillText(cell.label, x + 30, y + ch + 11);
 });
-writePng("minidaiz-m3-world.png", sheet);
+writePng("minidaiz-m8-world.png", sheet);
 
 const byLabel = (text: string): any => cells.find((c) => c.label.includes(text))?.canvas;
-writePng("minidaiz-m3-poi.png", byLabel("point of interest"));
-writePng("minidaiz-m3-night.png", byLabel("Night, campfire"));
-writePng("minidaiz-m3-rain.png", byLabel("Rain over"));
-writePng("minidaiz-m3-fog.png", byLabel("Fog in the trees"));
-writePng("minidaiz-m3-lowvitals.png", byLabel("Cold, hungry"));
-writePng("minidaiz-m3-infected.png", byLabel("Infected at the camp"));
-writePng("minidaiz-m3-combat.png", byLabel("Melee swing"));
-writePng("minidaiz-m3-horde.png", byLabel("Night horde"));
-writePng("minidaiz-m3-after.png", byLabel("After the fight"));
+writePng("minidaiz-m8-poi.png", byLabel("point of interest"));
+writePng("minidaiz-m8-night.png", byLabel("Night, campfire"));
+writePng("minidaiz-m8-rain.png", byLabel("Rain over"));
+writePng("minidaiz-m8-fog.png", byLabel("Fog in the trees"));
+writePng("minidaiz-m8-lowvitals.png", byLabel("Cold, hungry"));
+writePng("minidaiz-m8-infected.png", byLabel("Infected at the camp"));
+writePng("minidaiz-m8-combat.png", byLabel("Melee swing"));
+writePng("minidaiz-m8-horde.png", byLabel("Night horde"));
+writePng("minidaiz-m8-after.png", byLabel("After the fight"));
+writePng("minidaiz-m8-shot.png", byLabel("Rifle shot"));
+writePng("minidaiz-m8-burnt.png", byLabel("Burnt Reach"));
+writePng("minidaiz-m8-base.png", byLabel("Fortified camp"));
+writePng("minidaiz-m8-truck.png", byLabel("Truck across"));
+writePng("minidaiz-m8-dog.png", byLabel("dog at your heel"));
+writePng("minidaiz-m8-trader.png", byLabel("Trader at the camp"));
+writePng("minidaiz-m8-bandits.png", byLabel("Bandits at the ruin"));
+writePng("minidaiz-m8-laststand.png", byLabel("Last stand"));
 
 const counts = new Array(BIOME_INFO.length).fill(0) as number[];
 for (const b of world.biome) counts[b] = (counts[b] as number) + 1;
