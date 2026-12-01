@@ -5,14 +5,21 @@ import {
   clockString,
   createState,
   discoveredCount,
+  dropItem,
+  dropWeapon,
   emptyInput,
   GAME_MIN_PER_SEC,
   itemTotal,
   nearestContainer,
+  nearestDrop,
   nightAmount,
-  searchContainer,
+  openContainer,
+  pickupDrop,
   SIM_DT,
   step,
+  storeLoot,
+  takeAllLoot,
+  takeLoot,
   type InputState,
 } from "../src/sim/sim";
 import {
@@ -255,7 +262,7 @@ describe("movement", () => {
 });
 
 describe("loot and inventory", () => {
-  it("searches a container exactly once", () => {
+  it("opens a container without auto-taking loot", () => {
     const w = generateWorld(4321);
     const s = createState(w);
     const c = w.containers[0]!;
@@ -264,18 +271,33 @@ describe("loot and inventory", () => {
     expect(nearestContainer(s, w)).toBe(0);
 
     const before = itemTotal(s);
-    const res = searchContainer(s, w, 0);
-    expect(res.ok).toBe(true);
-    expect(res.already).toBe(false);
-    expect(res.items.length).toBe(c.loot.length);
+    const firstId = c.loot[0]!.id;
+    const firstN = c.loot[0]!.n;
+    expect(openContainer(s, w, 0)).toBe(true);
     expect(c.looted).toBe(true);
-    expect(itemTotal(s)).toBe(before + res.items.reduce((n, x) => n + x.n, 0));
+    expect(itemTotal(s)).toBe(before);
+    expect(takeLoot(s, w, { type: "container", index: 0 }, firstId)).toBe(true);
+    expect(itemTotal(s)).toBe(before + firstN);
+    expect(c.loot.some((x) => x.id === firstId)).toBe(false);
 
-    const again = searchContainer(s, w, 0);
-    expect(again.ok).toBe(true);
-    expect(again.already).toBe(true);
-    expect(again.items.length).toBe(0);
-    expect(itemTotal(s)).toBe(before + res.items.reduce((n, x) => n + x.n, 0));
+    s.inventory.scrap = 3;
+    expect(storeLoot(s, w, { type: "container", index: 0 }, "scrap")).toBe(true);
+    expect(s.inventory.scrap).toBeUndefined();
+    expect(c.loot.find((x) => x.id === "scrap")?.n).toBe(3);
+  });
+
+  it("can take everything from an opened container", () => {
+    const w = generateWorld(4321);
+    const s = createState(w);
+    const c = w.containers[0]!;
+    s.player.x = c.x;
+    s.player.y = c.y;
+    const total = c.loot.reduce((n, x) => n + x.n, 0);
+    const before = itemTotal(s);
+    expect(openContainer(s, w, 0)).toBe(true);
+    expect(takeAllLoot(s, w, { type: "container", index: 0 })).toBe(total);
+    expect(c.loot).toEqual([]);
+    expect(itemTotal(s)).toBe(before + total);
   });
 
   it("refuses a container out of reach", () => {
@@ -284,9 +306,35 @@ describe("loot and inventory", () => {
     const c = w.containers[0]!;
     s.player.x = 8;
     s.player.y = 8;
-    const res = searchContainer(s, w, 0);
-    expect(res.ok).toBe(false);
+    expect(openContainer(s, w, 0)).toBe(false);
     expect(c.looted).toBe(false);
+  });
+
+  it("moves with an analog direction instead of snapping to an axis", () => {
+    const w = generateWorld(12);
+    const s = createState(w);
+    s.player.x = w.spawn.x;
+    s.player.y = w.spawn.y;
+    const x0 = s.player.x;
+    const y0 = s.player.y;
+    const inp = { ...emptyInput(), moveX: 0.7071, moveY: 0.7071 };
+    for (let i = 0; i < 6; i++) step(s, w, inp);
+    expect(s.player.x).toBeGreaterThan(x0 + 3);
+    expect(s.player.y).toBeGreaterThan(y0 + 3);
+  });
+
+  it("drops items into the world and picks them back up", () => {
+    const w = generateWorld(77);
+    const s = createState(w);
+    s.inventory.waterBottle = 8;
+    expect(dropItem(s, "waterBottle", 8)).toBe(true);
+    expect(s.inventory.waterBottle).toBeUndefined();
+    const d = nearestDrop(s);
+    expect(d?.item).toBe("waterBottle");
+    expect(d?.n).toBe(8);
+    expect(pickupDrop(s, d!.id)).toBe(true);
+    expect(s.inventory.waterBottle).toBe(8);
+    expect(s.drops).toHaveLength(0);
   });
 
   it("counts inventory safely", () => {
@@ -327,7 +375,10 @@ describe("saves", () => {
     const c = w.containers[0]!;
     s.player.x = c.x;
     s.player.y = c.y;
-    searchContainer(s, w, 0);
+    openContainer(s, w, 0);
+    takeLoot(s, w, { type: "container", index: 0 }, c.loot[0]!.id);
+    dropItem(s, "bandage", 1);
+    dropWeapon(s, 0);
     const poi = w.pois[0]!;
     s.player.x = poi.x;
     s.player.y = poi.y;
@@ -342,6 +393,8 @@ describe("saves", () => {
     restore(s2, w2, parsed!);
     expect(serialize(s2, w2)).toBe(raw);
     expect(w2.containers[0]!.looted).toBe(true);
+    expect(w2.containers[0]!.loot).toEqual(w.containers[0]!.loot);
+    expect(s2.drops).toHaveLength(2);
     expect(w2.pois[0]!.discovered).toBe(true);
   });
 
@@ -356,7 +409,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(8);
+    expect(sv!.v).toBe(9);
     expect(sv!.vitals.food).toBe(100);
     expect(sv!.inventory).toEqual([]);
     expect(sv!.looted).toEqual([]);
@@ -380,7 +433,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(8);
+    expect(sv!.v).toBe(9);
     expect(sv!.player.hp).toBe(PLAYER_MAX_HP);
     expect(sv!.kills).toBe(0);
     expect(sv!.inventory).toEqual([["scrap", 2]]);

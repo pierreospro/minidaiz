@@ -1,4 +1,5 @@
 import { mulberry32 } from "../engine/rng";
+import { ITEMS, type ItemKind } from "../sim/loot";
 
 export const RENDER_SCALE = 2;
 
@@ -1395,6 +1396,310 @@ function makeShadow(f: Factory): Sprite {
   });
 }
 
+function makeItemIcon(f: Factory, id: string, kind: ItemKind): Sprite {
+  return sprite(f, 22, 22, (ctx) => {
+    ctx.translate(11, 11);
+    const steel = "#9aa0a4";
+    const dark = "#3d4347";
+    const wood = "#8a6440";
+    const red = "#b64f45";
+    const blue = "#5f9fb8";
+    const green = "#7fae62";
+
+    switch (id) {
+      case "pistol":
+      case "rifle":
+      case "shotgun": {
+        ctx.fillStyle = dark;
+        ctx.fillRect(-9, -2, 17, 4);
+        ctx.fillStyle = steel;
+        ctx.fillRect(-7, -3, id === "pistol" ? 9 : 15, 3);
+        ctx.fillStyle = "#6b4d31";
+        ctx.save();
+        ctx.translate(id === "pistol" ? -1 : 2, 2);
+        ctx.rotate(0.22);
+        ctx.fillRect(-2, 0, 4, 7);
+        ctx.restore();
+        if (id === "rifle") {
+          ctx.fillStyle = "#5c432b";
+          ctx.fillRect(-9, 0, 4, 3);
+        }
+        break;
+      }
+      case "waterBottle":
+      case "soda": {
+        ctx.fillStyle = blue;
+        ctx.fillRect(-5, -7, 10, 15);
+        ctx.fillStyle = "#83bdd0";
+        ctx.fillRect(-4, -4, 3, 10);
+        ctx.fillStyle = "#d7e6e8";
+        ctx.fillRect(-3, -10, 6, 3);
+        if (id === "soda") {
+          ctx.fillStyle = red;
+          ctx.fillRect(-5, -2, 10, 4);
+        }
+        break;
+      }
+      case "berries": {
+        ctx.fillStyle = "#5c7e3e";
+        ctx.beginPath();
+        ctx.ellipse(1, -7, 5, 2.5, -0.35, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = "#b6404b";
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.arc(-5 + i * 5, 2 + (i % 2) * 2, 3.2, 0, TAU);
+          ctx.fill();
+        }
+        break;
+      }
+      case "rawMeat":
+      case "cookedMeat":
+      case "driedMeat": {
+        ctx.fillStyle = id === "rawMeat" ? "#b8695f" : "#8b5a35";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7, 5, 0.25, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = id === "rawMeat" ? "#d59a8b" : "#b98554";
+        ctx.beginPath();
+        ctx.ellipse(-1, -1, 3, 2, 0.25, 0, TAU);
+        ctx.fill();
+        if (id !== "rawMeat") {
+          ctx.strokeStyle = "#5e3b22";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(-5, 2);
+          ctx.lineTo(4, -2);
+          ctx.stroke();
+        }
+        break;
+      }
+      case "cannedBeans":
+      case "energyBar": {
+        if (id === "cannedBeans") {
+          ctx.fillStyle = steel;
+          ctx.fillRect(-6, -7, 12, 14);
+          ctx.fillStyle = red;
+          ctx.fillRect(-6, -2, 12, 5);
+          ctx.fillStyle = "#e5d7b8";
+          ctx.fillRect(-5, -5, 2, 9);
+        } else {
+          ctx.fillStyle = "#c9a24f";
+          ctx.fillRect(-7, -5, 14, 10);
+          ctx.fillStyle = "#6b4d31";
+          ctx.fillRect(-7, -1, 14, 2);
+        }
+        break;
+      }
+      case "bandage":
+      case "painkillers":
+      case "antibiotics": {
+        ctx.fillStyle = "#ddd4c0";
+        ctx.fillRect(-7, -6, 14, 12);
+        ctx.fillStyle = id === "bandage" ? red : green;
+        if (id === "bandage") {
+          ctx.fillRect(-1, -4, 2, 8);
+          ctx.fillRect(-4, -1, 8, 2);
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, 4, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = "#f2ecdd";
+          ctx.fillRect(-1, -3, 2, 6);
+        }
+        break;
+      }
+      case "pistolAmmo":
+      case "rifleAmmo":
+      case "shells": {
+        ctx.fillStyle = "#b0a26a";
+        for (let i = 0; i < 3; i++) {
+          const x = -6 + i * 5;
+          ctx.fillRect(x, -2, 3, 7);
+          ctx.beginPath();
+          ctx.arc(x + 1.5, -3, 1.8, 0, TAU);
+          ctx.fill();
+        }
+        break;
+      }
+      case "knife": {
+        ctx.fillStyle = "#c7cdd0";
+        ctx.beginPath();
+        ctx.moveTo(-8, 4);
+        ctx.lineTo(3, -7);
+        ctx.lineTo(6, -4);
+        ctx.lineTo(-5, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#6b4d31";
+        ctx.fillRect(-8, 3, 5, 5);
+        break;
+      }
+      case "flashlight": {
+        ctx.fillStyle = steel;
+        ctx.fillRect(-8, -4, 13, 8);
+        ctx.fillStyle = "#d9d19b";
+        ctx.fillRect(5, -5, 4, 10);
+        ctx.fillStyle = "#f5e7a8";
+        ctx.beginPath();
+        ctx.arc(10, 0, 3, 0, TAU);
+        ctx.fill();
+        break;
+      }
+      case "lighter": {
+        ctx.fillStyle = "#5a6064";
+        ctx.fillRect(-4, -3, 8, 10);
+        ctx.fillStyle = "#c9a24f";
+        ctx.fillRect(-2, -5, 4, 3);
+        ctx.fillStyle = "#e08a3c";
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.quadraticCurveTo(4, -5, 0, -3);
+        ctx.quadraticCurveTo(-4, -5, 0, -10);
+        ctx.fill();
+        break;
+      }
+      case "scope":
+      case "suppressor":
+      case "extMag": {
+        ctx.fillStyle = dark;
+        if (id === "extMag") {
+          ctx.beginPath();
+          ctx.roundRect(-4, -7, 9, 15, 3);
+          ctx.fill();
+          ctx.fillStyle = steel;
+          ctx.fillRect(-3, -5, 2, 9);
+        } else {
+          ctx.fillRect(-9, -3, 18, 6);
+          ctx.fillStyle = steel;
+          ctx.fillRect(-7, -2, 14, 2);
+          if (id === "scope") {
+            ctx.fillStyle = "#9ed0dd";
+            ctx.beginPath();
+            ctx.arc(7, 0, 4, 0, TAU);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = "#6b7175";
+            for (let i = -5; i <= 5; i += 4) ctx.fillRect(i, -4, 1, 8);
+          }
+        }
+        break;
+      }
+      case "scrap": {
+        ctx.strokeStyle = "#aeb3b3";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU;
+          const r = i % 2 === 0 ? 8 : 5;
+          const x = Math.cos(a) * r;
+          const y = Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fillStyle = "#6e7476";
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.5, 0, TAU);
+        ctx.fill();
+        break;
+      }
+      case "cloth": {
+        ctx.fillStyle = "#8d7c5d";
+        ctx.fillRect(-7, -5, 14, 10);
+        ctx.fillStyle = "#a89876";
+        ctx.fillRect(-5, -3, 10, 4);
+        ctx.fillStyle = "#67573f";
+        ctx.fillRect(-1, -5, 2, 10);
+        break;
+      }
+      case "wood": {
+        ctx.fillStyle = wood;
+        ctx.save();
+        ctx.rotate(-0.35);
+        ctx.fillRect(-8, -2, 16, 5);
+        ctx.fillStyle = "#5e4428";
+        ctx.beginPath();
+        ctx.ellipse(8, 0.5, 2, 2.5, 0, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+        break;
+      }
+      case "fuel": {
+        ctx.fillStyle = red;
+        ctx.fillRect(-6, -6, 12, 14);
+        ctx.fillStyle = "#d9d4c3";
+        ctx.fillRect(-3, -8, 5, 3);
+        ctx.fillStyle = "#7e342f";
+        ctx.fillRect(-1, -3, 2, 6);
+        break;
+      }
+      case "radio": {
+        ctx.fillStyle = "#4c5558";
+        ctx.fillRect(-7, -4, 14, 11);
+        ctx.fillStyle = "#27302b";
+        ctx.fillRect(-5, -2, 6, 6);
+        ctx.fillStyle = "#c9a24f";
+        ctx.beginPath();
+        ctx.arc(5, 1, 2, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = steel;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(5, -4);
+        ctx.lineTo(8, -9);
+        ctx.stroke();
+        break;
+      }
+      case "keycard": {
+        ctx.fillStyle = "#c9b775";
+        ctx.fillRect(-7, -5, 14, 10);
+        ctx.fillStyle = "#6a5c36";
+        ctx.fillRect(-7, -2, 14, 3);
+        ctx.fillStyle = "#f0e6be";
+        ctx.fillRect(-4, 2, 4, 2);
+        break;
+      }
+      default: {
+        if (kind === "weapon") {
+          ctx.fillStyle = dark;
+          ctx.fillRect(-8, -2, 16, 4);
+          ctx.fillStyle = steel;
+          ctx.fillRect(-6, -3, 12, 2);
+        } else if (kind === "water") {
+          ctx.fillStyle = blue;
+          ctx.fillRect(-4, -6, 8, 13);
+        } else if (kind === "food") {
+          ctx.fillStyle = "#c9a24f";
+          ctx.fillRect(-6, -5, 12, 10);
+        } else if (kind === "med") {
+          ctx.fillStyle = "#ddd4c0";
+          ctx.fillRect(-6, -6, 12, 12);
+          ctx.fillStyle = red;
+          ctx.fillRect(-1, -4, 2, 8);
+          ctx.fillRect(-4, -1, 8, 2);
+        } else if (kind === "ammo") {
+          ctx.fillStyle = "#b0a26a";
+          for (let i = 0; i < 3; i++) ctx.fillRect(-5 + i * 4, -2, 3, 7);
+        } else if (kind === "rare") {
+          ctx.fillStyle = "#c8a6d8";
+          ctx.beginPath();
+          ctx.moveTo(0, -8);
+          ctx.lineTo(7, 0);
+          ctx.lineTo(0, 8);
+          ctx.lineTo(-7, 0);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillStyle = "#9c8b71";
+          ctx.fillRect(-7, -5, 14, 10);
+        }
+      }
+    }
+  });
+}
+
 export interface Art {
   ground: Sprite[][];
   trees: Sprite[];
@@ -1421,6 +1726,8 @@ export interface Art {
   corpse: Sprite;
   shadow: Sprite;
   edge: Sprite[][];
+  itemIcons: Record<string, Sprite>;
+  itemIconsByKind: Record<ItemKind, Sprite>;
 }
 
 const TYPES = ["grass", "grassDark", "dirt", "sand", "water", "deep", "rock", "road", "scree"];
@@ -1463,6 +1770,17 @@ export function buildArt(f: Factory): Art {
     corpse: makeCorpse(f),
     shadow: makeShadow(f),
     edge,
+    itemIcons: Object.fromEntries(Object.values(ITEMS).map((item) => [item.id, makeItemIcon(f, item.id, item.kind)])),
+    itemIconsByKind: {
+      food: makeItemIcon(f, "cannedBeans", "food"),
+      water: makeItemIcon(f, "waterBottle", "water"),
+      med: makeItemIcon(f, "bandage", "med"),
+      ammo: makeItemIcon(f, "pistolAmmo", "ammo"),
+      tool: makeItemIcon(f, "knife", "tool"),
+      material: makeItemIcon(f, "scrap", "material"),
+      rare: makeItemIcon(f, "radio", "rare"),
+      weapon: makeItemIcon(f, "pistol", "weapon"),
+    },
   };
 }
 

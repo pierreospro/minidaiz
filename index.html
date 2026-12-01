@@ -127,8 +127,55 @@
       .inv-main { min-width: 0; flex: 1; }
       .inv-name { display: block; font-size: 11.5px; color: #ece6d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .inv-meta { display: block; font-size: 9px; color: rgba(236,230,216,0.5); line-height: 1.35; }
-      .inv-use { flex: none; font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #f0c463; }
+      .inv-icon img { width: 22px; height: 22px; display: block; }
+      .inv-actions { flex: none; display: flex; gap: 4px; align-items: center; }
+      .inv-mini {
+        border: 1px solid rgba(232,226,212,0.18); background: rgba(232,226,212,0.07);
+        color: #ece6d8; border-radius: 5px; font: inherit; font-size: 8px; letter-spacing: 0.06em;
+        text-transform: uppercase; padding: 4px 5px; cursor: pointer; pointer-events: auto;
+      }
+      .inv-mini.inv-use { color: #f0c463; border-color: rgba(240,196,99,0.35); }
+      .inv-mini.inv-drop { color: #d9a69a; border-color: rgba(200,85,74,0.35); }
+      .inv-mini:active { transform: scale(0.95); }
       .inv-empty { font-size: 11px; color: rgba(236,230,216,0.52); padding: 8px 2px; }
+
+      #lootpanel { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.72); z-index: 8; pointer-events: auto; padding: 10px; }
+      #lootpanel.show { display: grid; }
+      #lootsheet {
+        width: min(680px, 96vw); max-height: min(88vh, 720px); display: flex; flex-direction: column;
+        background: rgba(13,17,16,0.98); border: 1px solid rgba(232,226,212,0.22); border-radius: 12px;
+        padding: 13px 15px; box-shadow: 0 22px 70px rgba(0,0,0,0.6);
+      }
+      #loothead { display: flex; align-items: flex-start; gap: 10px; }
+      #loothead h2 { margin: 0; font-size: 16px; letter-spacing: 0.04em; color: #ece6d8; }
+      #lootsub { font-size: 9.5px; color: rgba(236,230,216,0.52); margin-top: 2px; }
+      #lootclose {
+        margin-left: auto; flex: none; width: 30px; height: 30px; border-radius: 8px;
+        border: 1px solid rgba(232,226,212,0.2); background: rgba(232,226,212,0.08);
+        color: #ece6d8; font: inherit; font-size: 16px; line-height: 1; cursor: pointer;
+      }
+      .loot-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 11px; min-height: 0; }
+      .loot-side { min-width: 0; border: 1px solid rgba(232,226,212,0.1); border-radius: 9px; background: rgba(232,226,212,0.028); padding: 7px; display: flex; flex-direction: column; min-height: 0; }
+      .loot-side-title { font-size: 8.5px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(240,196,99,0.8); margin: 0 2px 6px; }
+      .loot-list { overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 5px; max-height: 48vh; padding-right: 1px; }
+      .loot-item {
+        display: flex; align-items: center; gap: 7px; width: 100%; min-height: 40px; padding: 5px 6px;
+        border-radius: 7px; border: 1px solid rgba(232,226,212,0.12); background: rgba(232,226,212,0.045);
+        color: inherit; font: inherit; text-align: left; cursor: pointer;
+      }
+      .loot-item:hover { background: rgba(232,226,212,0.09); border-color: rgba(240,196,99,0.35); }
+      .loot-item:active { transform: scale(0.985); }
+      .loot-main { min-width: 0; flex: 1; }
+      .loot-name { display: block; font-size: 10.5px; color: #ece6d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .loot-meta { display: block; font-size: 8px; color: rgba(236,230,216,0.46); text-transform: capitalize; }
+      .loot-tag { flex: none; font-size: 8px; letter-spacing: 0.08em; text-transform: uppercase; color: #f0c463; }
+      #lootfoot { display: flex; gap: 8px; margin-top: 10px; }
+      #lootfoot button {
+        flex: 1; padding: 8px; border-radius: 8px; border: 1px solid rgba(232,226,212,0.2);
+        background: rgba(232,226,212,0.08); color: #ece6d8; font: inherit; font-size: 10.5px; cursor: pointer;
+      }
+      #lootfoot button:disabled { opacity: 0.38; cursor: default; }
+      #loottakeall { border-color: rgba(240,196,99,0.36) !important; color: #f0c463 !important; }
       #invfoot { display: flex; gap: 8px; margin-top: 12px; }
       #invnewrun, #invclosebtn {
         flex: 1; padding: 8px; border-radius: 8px; border: 1px solid rgba(232,226,212,0.2);
@@ -220,8 +267,10 @@
         font-size: 9px; letter-spacing: 0.02em; box-shadow: 0 4px 14px rgba(0,0,0,0.28);
       }
       #quickbar button b { font-size: 10px; font-weight: 600; }
-      #quickbar button small { font-size: 8px; color: #f0c463; min-height: 9px; }
+      #quickbar button small { font-size: 8px; color: #f0c463; min-height: 9px; max-width: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #quickbar button:active { transform: scale(0.94); }
+      #quickbar button:disabled { opacity: 0.38; }
+      #quickbar #qaction { border-color: rgba(240,196,99,0.36); }
 
       .stick {
         position: fixed; width: 106px; height: 106px; margin: -53px 0 0 -53px; border-radius: 50%;
@@ -332,7 +381,13 @@
         .inv-name { font-size: 12px; }
         #invfoot { margin-top: 9px; }
         #actions { display: none; }
-        #quickbar { display: flex; }
+        #quickbar { display: flex; max-width: calc(100vw - 12px); gap: 4px; }
+        #quickbar button { width: 45px; height: 46px; }
+        #lootpanel { align-items: end; padding: 0; }
+        #lootsheet { width: 100%; max-height: calc(100vh - 16px); border-radius: 14px 14px 0 0; border-bottom: 0; padding-bottom: calc(11px + env(safe-area-inset-bottom, 0px)); }
+        .loot-list { max-height: 42vh; }
+        .loot-name { font-size: 10px; }
+        .loot-tag { font-size: 7.5px; }
         #promptwrap { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
         #prompt { padding: 7px 13px; font-size: 12px; }
         #loot { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
@@ -385,7 +440,7 @@
       </div>
 
       <div id="promptwrap">
-        <button id="prompt" type="button" hidden><span id="prompt-label">Search supply crate</span></button>
+        <button id="prompt" type="button" hidden><span id="prompt-label">Interact</span></button>
         <div id="hint"><em>WASD</em> move <span class="dim">&middot;</span> <em>Space</em> fire <span class="dim">&middot;</span> <em>J</em> melee <span class="dim">&middot;</span> <em>R</em> reload <span class="dim">&middot;</span> <em>1-3</em> guns <span class="dim">&middot;</span> <em>T</em> drive <span class="dim">&middot;</span> <em>B</em> build <span class="dim">&middot;</span> <em>E</em> interact <span class="dim">&middot;</span> <em>Z/X/C/V</em> eat/drink/bandage/meds</div>
       </div>
 
@@ -393,6 +448,7 @@
         <button id="qheal" type="button"><b>Heal</b><small id="qhealcount">0</small></button>
         <button id="qreload" type="button"><b>Reload</b><small></small></button>
         <button id="qmelee" type="button"><b>Melee</b><small></small></button>
+        <button id="qaction" type="button"><b>Action</b><small id="qactionverb"></small></button>
         <button id="qbag" type="button"><b>Bag</b><small id="qbagcount">0</small></button>
         <button id="qmore" type="button"><b>More</b><small></small></button>
       </div>
@@ -457,6 +513,32 @@
           <div id="invfoot">
             <button id="invclosebtn" type="button">Close</button>
             <button id="invnewrun" type="button">New run</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="lootpanel">
+        <div id="lootsheet" role="dialog" aria-modal="true" aria-labelledby="loottitle">
+          <div id="loothead">
+            <div>
+              <h2 id="loottitle">Container</h2>
+              <div id="lootsub">Tap an item to move it.</div>
+            </div>
+            <button id="lootclose" type="button" aria-label="Close loot">&#215;</button>
+          </div>
+          <div class="loot-cols">
+            <section class="loot-side">
+              <div class="loot-side-title">Container</div>
+              <div id="lootcontainer" class="loot-list"></div>
+            </section>
+            <section class="loot-side">
+              <div class="loot-side-title">Your bag</div>
+              <div id="lootbag" class="loot-list"></div>
+            </section>
+          </div>
+          <div id="lootfoot">
+            <button id="loottakeall" type="button">Take all</button>
+            <button id="lootstoreall" type="button">Store all</button>
           </div>
         </div>
       </div>

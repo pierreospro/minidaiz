@@ -251,6 +251,16 @@ export function cook(s: GameState): boolean {
   return true;
 }
 
+export function warmUp(s: GameState): boolean {
+  if (s.vitals.warmth >= 99.5) {
+    s.notices.push("Already warm");
+    return false;
+  }
+  s.vitals.warmth = Math.min(100, s.vitals.warmth + 24);
+  s.notices.push("Warmed by the fire");
+  return true;
+}
+
 export function canSleep(s: GameState): { ok: boolean; reason: string } {
   for (const z of s.zombies) {
     if (z.dead) continue;

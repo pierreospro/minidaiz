@@ -84,29 +84,39 @@ if (api) {
   await wait(150);
   window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e" }));
   await wait(350);
-  const lootEl = doc.getElementById("loot");
+  const panel = doc.getElementById("lootpanel");
+  const panelOpen = panel ? panel.classList.contains("show") : false;
+  const containerRows = doc.querySelectorAll("#lootcontainer .loot-item").length;
+  const firstRow = doc.querySelector("#lootcontainer .loot-item");
+  firstRow?.click();
+  await wait(220);
   const invAfter = doc.getElementById("inv")?.textContent ?? "";
   const lootedNow = api.containers()[0]?.looted ?? false;
-  const lootRows = lootEl ? lootEl.querySelectorAll(".loot-row").length : 0;
+  const rowsAfterTake = doc.querySelectorAll("#lootcontainer .loot-item").length;
   let savedInv = null;
   try {
-    const raw = window.localStorage.getItem("minidaiz.save.v8");
+    const raw = window.localStorage.getItem("minidaiz.save.v9");
     savedInv = raw ? JSON.parse(raw).inventory.length : null;
   } catch {
     savedInv = "blocked";
   }
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  await wait(80);
   window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e" }));
-  await wait(300);
-  const reToast = doc.getElementById("toast");
+  await wait(220);
+  const panelReopened = panel ? panel.classList.contains("show") : false;
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  await wait(60);
   lootFlow = {
     kind: target.kind,
-    lootPopupVisible: lootEl ? !lootEl.hidden : null,
-    lootRows,
+    panelOpen,
+    lootRows: containerRows,
+    rowsAfterTake,
     invBefore: hud.inv,
     invAfter,
     containerLooted: lootedNow,
     savedInventoryEntries: savedInv,
-    reSearchToast: reToast && !reToast.hidden ? reToast.textContent : null,
+    panelReopened,
   };
 }
 
@@ -121,8 +131,8 @@ if (api) {
   const supplyCards = inventoryNode?.querySelectorAll("#invsupplies .inv-card").length ?? 0;
   const summary = doc.getElementById("invsummary")?.textContent ?? "";
   const beansBefore = api.state.inventory.cannedBeans ?? 0;
-  const eatCards = Array.from(inventoryNode?.querySelectorAll("#invsupplies button.inv-card") ?? []).filter(
-    (el) => el.querySelector(".inv-use")?.textContent === "Eat",
+  const eatCards = Array.from(inventoryNode?.querySelectorAll("#invsupplies button.inv-mini.inv-use") ?? []).filter(
+    (el) => el.textContent === "Eat",
   );
   eatCards[0]?.click();
   await wait(160);
@@ -192,7 +202,7 @@ if (api) {
   const deathVisible = deathEl ? !deathEl.hidden : null;
   let saveCleared = null;
   try {
-    saveCleared = window.localStorage.getItem("minidaiz.save.v8") === null;
+    saveCleared = window.localStorage.getItem("minidaiz.save.v9") === null;
   } catch {
     saveCleared = "blocked";
   }
@@ -214,7 +224,7 @@ const seedAfter = doc.getElementById("seed")?.textContent ?? "";
 
 let saved = null;
 try {
-  const raw = window.localStorage.getItem("minidaiz.save.v8");
+  const raw = window.localStorage.getItem("minidaiz.save.v9");
   saved = raw ? JSON.parse(raw) : null;
 } catch {
   saved = "blocked";
@@ -229,7 +239,7 @@ if (api) {
   api.useWater();
   api.heal();
   await wait(250);
-  const raw = window.localStorage.getItem("minidaiz.save.v8");
+  const raw = window.localStorage.getItem("minidaiz.save.v9");
   const sv = raw ? JSON.parse(raw) : null;
   survival = {
     food: api.state.vitals.food,
@@ -313,7 +323,9 @@ if (api) {
   const v0 = api.state.vehicle;
   if (v0) {
     api.teleport(v0.x, v0.y);
-    await wait(120);
+    await wait(220);
+    const drivePrompt = doc.getElementById("prompt-label")?.textContent ?? "";
+    const driveVerb = doc.getElementById("qactionverb")?.textContent ?? "";
     window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "t" }));
     await wait(150);
     const entered = api.state.driving;
@@ -331,6 +343,8 @@ if (api) {
       exited: api.state.driving === false,
       burnedFuel: fuel1 < fuel0,
       hud: doc.getElementById("veh")?.textContent ?? "",
+      drivePrompt,
+      driveVerb,
     };
   } else {
     truck = { hasVehicle: false };
@@ -416,7 +430,9 @@ const truckOk =
   truck.entered === true &&
   truck.exited === true &&
   truck.burnedFuel === true &&
-  truck.hud.includes("fuel");
+  truck.hud.includes("fuel") &&
+  truck.drivePrompt.toLowerCase().includes("driver") &&
+  truck.driveVerb === "Drive";
 
 const baseOk =
   !!baseFlow &&
@@ -440,13 +456,64 @@ const inventoryOk =
 
 const lootOk =
   !!lootFlow &&
-  lootFlow.lootPopupVisible === true &&
+  lootFlow.panelOpen === true &&
   lootFlow.lootRows >= 1 &&
   lootFlow.containerLooted === true &&
-  lootFlow.invAfter !== lootFlow.invBefore &&
+  lootFlow.rowsAfterTake === lootFlow.lootRows - 1 &&
   typeof lootFlow.savedInventoryEntries === "number" &&
   lootFlow.savedInventoryEntries >= 1 &&
-  lootFlow.reSearchToast === "Already searched";
+  lootFlow.panelReopened === true;
+
+let feedbackFlow = null;
+if (api) {
+  const props = api.props();
+  const containers = api.containers();
+  const v = api.state.vehicle;
+  const tree = props.find((p) => {
+    if (p.kind !== "tree" && p.kind !== "pine" && p.kind !== "deadTree") return false;
+    if (v && Math.hypot(p.x - v.x, p.y - v.y) < 120) return false;
+    return containers.every((c) => Math.hypot(p.x - c.x, p.y - c.y) > 55);
+  });
+  let treePrompt = "";
+  let treeVerb = "";
+  let treePromptShown = false;
+  if (tree) {
+    api.teleport(tree.x - 20, tree.y);
+    await wait(300);
+    treePrompt = doc.getElementById("prompt-label")?.textContent ?? "";
+    treePromptShown = doc.getElementById("prompt")?.hidden === false;
+    treeVerb = doc.getElementById("qactionverb")?.textContent ?? "";
+  }
+  api.state.inventory.waterBottle = 8;
+  const dropped = api.drop("waterBottle", 8);
+  await wait(240);
+  const dropPrompt = doc.getElementById("prompt-label")?.textContent ?? "";
+  const dropCount = api.drops().find((d) => d.item === "waterBottle")?.n ?? 0;
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "e" }));
+  await wait(240);
+  const picked = (api.state.inventory.waterBottle ?? 0) === 8 && api.drops().length === 0;
+  feedbackFlow = {
+    treePrompt,
+    treeVerb,
+    treePromptShown,
+    dropPrompt,
+    dropCount,
+    dropped,
+    picked,
+    hasSearchPrefix: treePrompt.toLowerCase().startsWith("search "),
+  };
+}
+
+const feedbackOk =
+  !!feedbackFlow &&
+  ["chop", "break", "mine", "gather"].some((v) => feedbackFlow.treePrompt.toLowerCase().includes(v)) &&
+  feedbackFlow.treeVerb === "Gather" &&
+  feedbackFlow.treePromptShown === true &&
+  feedbackFlow.dropPrompt.toLowerCase().startsWith("pick up") &&
+  feedbackFlow.dropCount === 8 &&
+  feedbackFlow.dropped === true &&
+  feedbackFlow.picked === true &&
+  feedbackFlow.hasSearchPrefix === false;
 
 const mobileErrors = [];
 const mobileVc = new VirtualConsole();
@@ -503,7 +570,9 @@ if (mobileApi) {
     prompt?.dispatchEvent(pointerDown());
     await wait(320);
     const looted = mobileApi.containers().find((c) => c.i === target.i)?.looted ?? false;
-    mobilePromptSearch = promptShown && looted;
+    const panelShown = mobileDoc.getElementById("lootpanel")?.classList.contains("show") ?? false;
+    mobilePromptSearch = promptShown && looted && panelShown;
+    mobileDoc.getElementById("lootclose")?.click();
   }
 }
 const mobile = {
@@ -518,7 +587,7 @@ const mobile = {
 const mobileOk =
   mobileDiag.startsWith("running") &&
   mobile.canvas === "540x1168" &&
-  mobile.quickButtons === 5 &&
+  mobile.quickButtons === 6 &&
   mobileBagOpen === true &&
   mobileMoreOpen === true &&
   mobilePromptSearch === true &&
@@ -529,8 +598,8 @@ const out = {
     diag.startsWith("running") &&
     errors.length === 0 &&
     mobileOk &&
-    interactToast === "Nothing to cook" &&
     lootOk &&
+    feedbackOk &&
     inventoryOk &&
     survivalOk &&
     campOk &&
@@ -551,6 +620,8 @@ const out = {
     kills: doc.getElementById("kills")?.textContent ?? "",
   },
   interactToast,
+  feedbackFlow,
+  feedbackOk,
   lootFlow,
   inventoryFlow,
   inventoryOk,

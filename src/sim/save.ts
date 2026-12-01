@@ -1,5 +1,6 @@
-import type { GameState, Dir } from "./sim";
+import type { GameState, Dir, DroppedItem } from "./sim";
 import { walkableNear, WORLD_PX, type World } from "./world";
+import type { LootStack } from "./loot";
 import {
   ATTACHMENT_NAME,
   WEAPONS,
@@ -10,12 +11,12 @@ import {
   type WeaponInstance,
 } from "./weapons";
 
-export const SAVE_KEY = "minidaiz.save.v8";
-export const LEGACY_KEYS = ["minidaiz.save.v7", "minidaiz.save.v6", "minidaiz.save.v5", "minidaiz.save.v4", "minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
-export const SAVE_VERSION = 8;
+export const SAVE_KEY = "minidaiz.save.v9";
+export const LEGACY_KEYS = ["minidaiz.save.v8", "minidaiz.save.v7", "minidaiz.save.v6", "minidaiz.save.v5", "minidaiz.save.v4", "minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
+export const SAVE_VERSION = 9;
 
-export interface SaveV8 {
-  v: 8;
+export interface SaveV9 {
+  v: 9;
   seed: number;
   ticks: number;
   clock: number;
@@ -35,10 +36,12 @@ export interface SaveV8 {
   banditSpawned: number[];
   looted: number[];
   discovered: number[];
+  drops: DroppedItem[];
+  containers: Array<{ id: number; loot: LootStack[] }>;
 }
 
 export function serialize(s: GameState, w: World): string {
-  const sv: SaveV8 = {
+  const sv: SaveV9 = {
     v: SAVE_VERSION,
     seed: s.seed,
     ticks: s.ticks,
@@ -87,13 +90,15 @@ export function serialize(s: GameState, w: World): string {
       .map(Number),
     looted: w.containers.filter((c) => c.looted).map((c) => c.id),
     discovered: w.pois.filter((p) => p.discovered).map((p) => p.id),
+    drops: s.drops.map((d) => ({ id: d.id, item: d.item, n: d.n, x: d.x, y: d.y })),
+    containers: w.containers.map((c) => ({ id: c.id, loot: c.loot.map((x) => ({ id: x.id, n: x.n })) })),
   };
   return JSON.stringify(sv);
 }
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-function readPlayer(p: unknown): SaveV8["player"] | null {
+function readPlayer(p: unknown): SaveV9["player"] | null {
   if (!p || typeof p !== "object") return null;
   const pp = p as Record<string, unknown>;
   if (!finite(pp.x) || !finite(pp.y) || !finite(pp.anim)) return null;
@@ -131,7 +136,7 @@ function readIds(raw: unknown): number[] {
   return out;
 }
 
-function readVitals(raw: unknown): SaveV8["vitals"] {
+function readVitals(raw: unknown): SaveV9["vitals"] {
   const full = { food: 100, water: 100, warmth: 100, stamina: 100, bleeding: 0, infection: 0 };
   if (!raw || typeof raw !== "object") return full;
   const r = raw as Record<string, unknown>;
@@ -146,8 +151,8 @@ function readVitals(raw: unknown): SaveV8["vitals"] {
   };
 }
 
-function readWeapons(raw: unknown): SaveV8["weapons"] {
-  const out: SaveV8["weapons"] = [null, null, null];
+function readWeapons(raw: unknown): SaveV9["weapons"] {
+  const out: SaveV9["weapons"] = [null, null, null];
   if (!Array.isArray(raw)) return [createWeapon("pistol"), null, null];
   for (let i = 0; i < Math.min(out.length, raw.length); i++) {
     const w = raw[i];
@@ -172,7 +177,7 @@ function readWeapons(raw: unknown): SaveV8["weapons"] {
   return out;
 }
 
-function readSlot(raw: unknown, weapons: SaveV8["weapons"]): number {
+function readSlot(raw: unknown, weapons: SaveV9["weapons"]): number {
   const slot = finite(raw) ? Math.floor(raw) : 0;
   if (slot >= 0 && slot < weapons.length && weapons[slot]) return slot;
   const first = weapons.findIndex((w) => w);
@@ -181,9 +186,9 @@ function readSlot(raw: unknown, weapons: SaveV8["weapons"]): number {
 
 const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator"]);
 
-function readStructures(raw: unknown): SaveV8["structures"] {
+function readStructures(raw: unknown): SaveV9["structures"] {
   if (!Array.isArray(raw)) return [];
-  const out: SaveV8["structures"] = [];
+  const out: SaveV9["structures"] = [];
   let nextId = 1;
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
@@ -205,9 +210,9 @@ function readStructures(raw: unknown): SaveV8["structures"] {
   return out;
 }
 
-function readGathered(raw: unknown): SaveV8["gathered"] {
+function readGathered(raw: unknown): SaveV9["gathered"] {
   if (!Array.isArray(raw)) return [];
-  const out: SaveV8["gathered"] = [];
+  const out: SaveV9["gathered"] = [];
   for (const item of raw) {
     if (!Array.isArray(item) || item.length < 2) continue;
     const [i, t] = item;
@@ -216,7 +221,7 @@ function readGathered(raw: unknown): SaveV8["gathered"] {
   return out;
 }
 
-function readVehicle(raw: unknown): SaveV8["vehicle"] {
+function readVehicle(raw: unknown): SaveV9["vehicle"] {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (!finite(r.x) || !finite(r.y)) return null;
@@ -230,7 +235,7 @@ function readVehicle(raw: unknown): SaveV8["vehicle"] {
   };
 }
 
-function readDog(raw: unknown): SaveV8["dog"] {
+function readDog(raw: unknown): SaveV9["dog"] {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (!finite(r.x) || !finite(r.y)) return null;
@@ -243,7 +248,46 @@ function readDog(raw: unknown): SaveV8["dog"] {
   };
 }
 
-export function parseSave(raw: string | null): SaveV8 | null {
+function readDrops(raw: unknown): DroppedItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DroppedItem[] = [];
+  for (const v of raw) {
+    if (!v || typeof v !== "object") continue;
+    const r = v as Record<string, unknown>;
+    if (typeof r.item !== "string" || !finite(r.x) || !finite(r.y) || !finite(r.n)) continue;
+    const n = Math.max(1, Math.min(9999, Math.floor(r.n)));
+    out.push({
+      id: finite(r.id) ? Math.max(1, Math.floor(r.id)) : out.length + 1,
+      item: r.item,
+      n,
+      x: Math.max(8, Math.min(WORLD_PX - 8, r.x)),
+      y: Math.max(8, Math.min(WORLD_PX - 2, r.y)),
+    });
+  }
+  return out;
+}
+
+function readContainerLoot(raw: unknown): SaveV9["containers"] {
+  if (!Array.isArray(raw)) return [];
+  const out: SaveV9["containers"] = [];
+  for (const v of raw) {
+    if (!v || typeof v !== "object") continue;
+    const r = v as Record<string, unknown>;
+    if (!finite(r.id) || !Array.isArray(r.loot)) continue;
+    const loot: LootStack[] = [];
+    for (const item of r.loot) {
+      if (!item || typeof item !== "object") continue;
+      const lr = item as Record<string, unknown>;
+      if (typeof lr.id !== "string" || !finite(lr.n)) continue;
+      const n = Math.floor(lr.n);
+      if (n > 0) loot.push({ id: lr.id, n: Math.min(9999, n) });
+    }
+    out.push({ id: Math.floor(r.id), loot });
+  }
+  return out;
+}
+
+export function parseSave(raw: string | null): SaveV9 | null {
   if (!raw) return null;
   let data: unknown;
   try {
@@ -281,6 +325,8 @@ export function parseSave(raw: string | null): SaveV8 | null {
       banditSpawned: [],
       looted: [],
       discovered: [],
+      drops: [],
+      containers: [],
     };
   }
   if (d.v === 2 || d.v === 3) {
@@ -301,9 +347,11 @@ export function parseSave(raw: string | null): SaveV8 | null {
       banditSpawned: [],
       looted: readIds(d.looted),
       discovered: readIds(d.discovered),
+      drops: [],
+      containers: [],
     };
   }
-  if (d.v !== SAVE_VERSION) return null;
+  if (d.v !== SAVE_VERSION && d.v !== 8) return null;
   const kills = finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0;
   return {
     v: SAVE_VERSION,
@@ -322,10 +370,12 @@ export function parseSave(raw: string | null): SaveV8 | null {
     banditSpawned: Array.isArray(d.banditSpawned) ? d.banditSpawned.filter(finite).map((n) => Math.floor(n)) : [],
     looted: readIds(d.looted),
     discovered: readIds(d.discovered),
+    drops: readDrops(d.drops),
+    containers: readContainerLoot(d.containers),
   };
 }
 
-export function restore(s: GameState, w: World, sv: SaveV8): void {
+export function restore(s: GameState, w: World, sv: SaveV9): void {
   s.seed = sv.seed;
   s.ticks = sv.ticks;
   s.clock = sv.clock;
@@ -376,8 +426,17 @@ export function restore(s: GameState, w: World, sv: SaveV8): void {
   s.inventory = {};
   for (const [id, n] of sv.inventory) s.inventory[id] = n;
 
+  s.drops = sv.drops.map((d) => ({ ...d }));
+  s.nextDropId = s.drops.reduce((m, d) => Math.max(m, d.id), 0) + 1;
+
   const looted = new Set(sv.looted);
-  for (const c of w.containers) c.looted = looted.has(c.id);
+  const storedLoot = new Map(sv.containers.map((c) => [c.id, c.loot]));
+  for (const c of w.containers) {
+    c.looted = looted.has(c.id);
+    const stored = storedLoot.get(c.id);
+    if (stored) c.loot = stored.map((x) => ({ id: x.id, n: x.n }));
+    else if (c.looted) c.loot = [];
+  }
   const found = new Set(sv.discovered);
   for (const p of w.pois) p.discovered = found.has(p.id);
 }

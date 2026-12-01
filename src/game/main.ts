@@ -11,10 +11,21 @@ import {
   inventoryList,
   itemTotal,
   nearestContainer,
-  searchContainer,
+  nearestDrop,
+  openContainer,
+  lootSourceItems,
+  takeLoot,
+  takeAllLoot,
+  storeLoot,
+  storeAllLoot,
+  dropItem,
+  dropWeapon,
+  pickupDrop,
   SIM_DT,
   step,
+  type DroppedItem,
   type GameState,
+  type LootSource,
 } from "../sim/sim";
 import { parseSave, restore, SAVE_KEY, LEGACY_KEYS, serialize } from "../sim/save";
 import {
@@ -22,6 +33,7 @@ import {
   damagePlayer,
   spawnZombie,
   useBandage,
+  ZOMBIE_NAME,
   type ZombieKind,
 } from "../sim/combat";
 import {
@@ -33,6 +45,7 @@ import {
   useFood,
   useWater,
   vitalsSummary,
+  warmUp,
   weatherAt,
 } from "../sim/survival";
 import { biomeName } from "../sim/biomes";
@@ -116,6 +129,14 @@ const promptEl = document.getElementById("prompt");
 const promptLabel = document.getElementById("prompt-label");
 const interactBtn = document.getElementById("interact") as HTMLButtonElement | null;
 const lootEl = document.getElementById("loot");
+const lootPanelEl = document.getElementById("lootpanel");
+const lootTitleEl = document.getElementById("loottitle");
+const lootSubEl = document.getElementById("lootsub");
+const lootContainerEl = document.getElementById("lootcontainer");
+const lootBagEl = document.getElementById("lootbag");
+const lootClose = document.getElementById("lootclose");
+const lootTakeAll = document.getElementById("loottakeall") as HTMLButtonElement | null;
+const lootStoreAll = document.getElementById("lootstoreall") as HTMLButtonElement | null;
 const bannerEl = document.getElementById("banner");
 const bannerTitle = document.getElementById("banner-title");
 const bannerSub = document.getElementById("banner-sub");
@@ -166,6 +187,8 @@ const aimStickEl = document.getElementById("aimstick");
 const quickHeal = document.getElementById("qheal") as HTMLButtonElement | null;
 const quickReload = document.getElementById("qreload") as HTMLButtonElement | null;
 const quickMelee = document.getElementById("qmelee") as HTMLButtonElement | null;
+const quickAction = document.getElementById("qaction") as HTMLButtonElement | null;
+const qActionVerb = document.getElementById("qactionverb");
 const quickBag = document.getElementById("qbag") as HTMLButtonElement | null;
 const quickMore = document.getElementById("qmore") as HTMLButtonElement | null;
 const qHealCount = document.getElementById("qhealcount");
@@ -365,6 +388,9 @@ function start(ctx: CanvasRenderingContext2D): void {
   let tradeOpen = false;
   let inventoryOpen = false;
   let moreOpen = false;
+  let lootOpen = false;
+  let lootSource: LootSource | null = null;
+  const iconUrls = new Map<string, string>();
 
   function refreshTradeList(): void {
     if (!tradeListEl) return;
@@ -413,6 +439,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     tradeOpen = open;
     if (tradeOpen && inventoryOpen) toggleInventory(false);
     if (tradeOpen && moreOpen) toggleMore(false);
+    if (tradeOpen && lootOpen) closeLoot();
     if (!tradeEl) return;
     tradeEl.classList.toggle("show", tradeOpen);
     if (tradeOpen) refreshTradeList();
@@ -460,6 +487,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     buildOpen = open;
     if (buildOpen && inventoryOpen) toggleInventory(false);
     if (buildOpen && moreOpen) toggleMore(false);
+    if (buildOpen && lootOpen) closeLoot();
     if (!buildEl) return;
     buildEl.classList.toggle("show", buildOpen);
     if (buildOpen) refreshBuildList();
@@ -477,15 +505,15 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   const EATABLE = new Set(["cannedBeans", "driedMeat", "energyBar", "berries", "cookedMeat"]);
   const DRINKABLE = new Set(["waterBottle", "soda"]);
-  const ICON_LABEL: Record<ItemKind, string> = {
-    food: "FD",
-    water: "WT",
-    med: "MD",
-    ammo: "AM",
-    tool: "TL",
-    material: "MT",
-    rare: "RQ",
-    weapon: "GN",
+  const KIND_LABEL: Record<ItemKind, string> = {
+    food: "Food",
+    water: "Water",
+    med: "Medical",
+    ammo: "Ammo",
+    tool: "Tool",
+    material: "Material",
+    rare: "Valuable",
+    weapon: "Weapon",
   };
 
   function itemAction(id: string): string | null {
@@ -504,16 +532,24 @@ function start(ctx: CanvasRenderingContext2D): void {
     refreshInventory();
   }
 
+  function invAction(text: string, className: string, run: () => void): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `inv-mini ${className}`;
+    btn.textContent = text;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      run();
+    });
+    return btn;
+  }
+
   function itemCard(id: string, n: number): HTMLElement {
     const def = ITEMS[id];
-    const kind = def?.kind ?? "material";
+    const kind = (def?.kind ?? "material") as ItemKind;
     const action = itemAction(id);
-    const el = document.createElement(action ? "button" : "div");
+    const el = document.createElement("div");
     el.className = "inv-card";
-    if (action) (el as HTMLButtonElement).type = "button";
-    const icon = document.createElement("span");
-    icon.className = `inv-icon ${kind}`;
-    icon.textContent = ICON_LABEL[kind];
     const main = document.createElement("span");
     main.className = "inv-main";
     const name = document.createElement("span");
@@ -521,53 +557,69 @@ function start(ctx: CanvasRenderingContext2D): void {
     name.textContent = itemName(id);
     const meta = document.createElement("span");
     meta.className = "inv-meta";
-    meta.textContent = `${kind === "med" ? "Medical" : kind === "material" ? "Material" : kind === "tool" ? "Tool" : kind === "rare" ? "Valuable" : kind === "ammo" ? "Ammo" : kind === "weapon" ? "Weapon" : kind === "water" ? "Water" : "Food"} \u00b7 ${n}`;
+    meta.textContent = `${KIND_LABEL[kind]} - ${n}`;
     main.append(name, meta);
-    el.append(icon, main);
-    if (action) {
-      const use = document.createElement("span");
-      use.className = "inv-use";
-      use.textContent = action;
-      el.append(use);
-      el.addEventListener("click", () => useInventoryItem(id));
-    }
+    const actions = document.createElement("span");
+    actions.className = "inv-actions";
+    if (action) actions.appendChild(invAction(action, "inv-use", () => useInventoryItem(id)));
+    actions.appendChild(
+      invAction("Drop", "inv-drop", () => {
+        if (dropItem(state, id, n)) {
+          afterUse();
+          refreshInventory();
+        }
+      }),
+    );
+    el.append(iconNode(id, kind), main, actions);
     return el;
   }
 
   function weaponCard(i: number): HTMLElement {
     const w = state.weapons[i];
-    const el = document.createElement(w ? "button" : "div");
+    const el = document.createElement("div");
     el.className = `inv-card inv-weapon${w && i === state.slot ? " equipped" : ""}`;
-    if (w) (el as HTMLButtonElement).type = "button";
-    const icon = document.createElement("span");
-    icon.className = "inv-icon weapon";
-    icon.textContent = `S${i + 1}`;
     const main = document.createElement("span");
     main.className = "inv-main";
     const name = document.createElement("span");
     name.className = "inv-name";
-    name.textContent = w ? WEAPONS[w.id].name : "Empty slot";
+    name.textContent = w ? WEAPONS[w.id].name : "Empty gear slot";
     const meta = document.createElement("span");
     meta.className = "inv-meta";
     if (w) {
       const attachments = w.attachments.map((a) => ATTACHMENT_NAME[a]).join(", ") || "no attachments";
-      meta.textContent = `${w.mag}/${magCapacity(w)} mag \u00b7 ${Math.round(w.condition)}% \u00b7 ${attachments}`;
+      meta.textContent = `${w.mag}/${magCapacity(w)} mag - ${Math.round(w.condition)}% - ${attachments}`;
     } else {
       meta.textContent = "Find a gun to fill this slot";
     }
     main.append(name, meta);
-    const tag = document.createElement("span");
-    tag.className = "inv-use";
-    tag.textContent = w ? (i === state.slot ? "Equipped" : "Equip") : "";
-    el.append(icon, main, tag);
+    const actions = document.createElement("span");
+    actions.className = "inv-actions";
     if (w) {
-      el.addEventListener("click", () => {
-        if (switchWeapon(state, i)) {
-          refreshHud();
-          refreshInventory();
-          save();
-        }
-      });
+      actions.appendChild(
+        invAction(i === state.slot ? "Equipped" : "Equip", "inv-use", () => {
+          if (switchWeapon(state, i)) {
+            refreshHud();
+            refreshInventory();
+            save();
+          }
+        }),
+      );
+      actions.appendChild(
+        invAction("Drop", "inv-drop", () => {
+          if (dropWeapon(state, i)) {
+            afterUse();
+            refreshInventory();
+          }
+        }),
+      );
+    }
+    if (w) {
+      el.append(iconNode(w.id, "weapon"), main, actions);
+    } else {
+      const emptyIcon = document.createElement("span");
+      emptyIcon.className = "inv-icon weapon";
+      emptyIcon.textContent = String(i + 1);
+      el.append(emptyIcon, main, actions);
     }
     return el;
   }
@@ -618,6 +670,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       if (buildOpen) toggleBuild(false);
       if (tradeOpen) toggleTrade(false);
       if (moreOpen) toggleMore(false);
+      if (lootOpen) closeLoot();
       refreshInventory();
     }
   }
@@ -625,6 +678,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   function openBuild(): void {
     if (inventoryOpen) toggleInventory(false);
     if (moreOpen) toggleMore(false);
+    if (lootOpen) closeLoot();
     toggleBuild(true);
   }
 
@@ -635,6 +689,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (buildOpen) toggleBuild(false);
     if (tradeOpen) toggleTrade(false);
     if (inventoryOpen) toggleInventory(false);
+    if (lootOpen) closeLoot();
   }
 
   if (quickHeal) {
@@ -656,6 +711,12 @@ function start(ctx: CanvasRenderingContext2D): void {
       input.triggerMelee();
     });
   }
+  if (quickAction) {
+    quickAction.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      tryInteract();
+    });
+  }
   if (quickBag) {
     quickBag.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -668,6 +729,23 @@ function start(ctx: CanvasRenderingContext2D): void {
       toggleMore();
     });
   }
+  if (lootClose) lootClose.addEventListener("click", () => closeLoot());
+  if (lootPanelEl) {
+    lootPanelEl.addEventListener("click", (e) => {
+      if (e.target === lootPanelEl) closeLoot();
+    });
+  }
+  if (lootTakeAll) {
+    lootTakeAll.addEventListener("click", () => {
+      if (lootSource && takeAllLoot(state, world, lootSource) > 0) afterLoot();
+    });
+  }
+  if (lootStoreAll) {
+    lootStoreAll.addEventListener("click", () => {
+      if (lootSource && storeAllLoot(state, world, lootSource) > 0) afterLoot();
+    });
+  }
+
   if (moreClose) moreClose.addEventListener("click", () => toggleMore(false));
   if (moreEat) {
     moreEat.addEventListener("click", () => {
@@ -762,6 +840,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       return;
     }
     if (e.key === "Escape") {
+      if (lootOpen) closeLoot();
       if (inventoryOpen) toggleInventory(false);
       if (buildOpen) toggleBuild(false);
       if (tradeOpen) toggleTrade(false);
@@ -823,6 +902,145 @@ function start(ctx: CanvasRenderingContext2D): void {
     }, 3400);
   }
 
+  function iconUrl(id: string, kind: ItemKind): string {
+    const key = `${id}:${kind}`;
+    const cached = iconUrls.get(key);
+    if (cached !== undefined) return cached;
+    const spr = renderer.art.itemIcons[id] ?? renderer.art.itemIconsByKind[kind];
+    const url = spr ? spr.canvas.toDataURL() : "";
+    iconUrls.set(key, url);
+    return url;
+  }
+
+  function iconNode(id: string, kind: ItemKind): HTMLElement {
+    const icon = document.createElement("span");
+    icon.className = `inv-icon ${kind}`;
+    const url = iconUrl(id, kind);
+    if (url) {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      icon.appendChild(img);
+    } else {
+      icon.textContent = kind.slice(0, 2).toUpperCase();
+    }
+    return icon;
+  }
+
+  function lootInfo(source: LootSource): { title: string; sub: string; items: LootStack[] } | null {
+    if (source.type === "container") {
+      const c = source.index === undefined ? undefined : world.containers[source.index];
+      if (!c) return null;
+      return {
+        title: CONTAINER_NAME[c.kind],
+        sub: c.loot.length === 0 ? "Empty. You can store items here." : "Tap an item to take it.",
+        items: c.loot,
+      };
+    }
+    const z = state.zombies.find((x) => x.id === source.id);
+    if (!z) return null;
+    return {
+      title: `${ZOMBIE_NAME[z.kind]} body`,
+      sub: z.loot.length === 0 ? "Nothing left." : "Tap an item to loot it.",
+      items: z.loot,
+    };
+  }
+
+  function lootRow(id: string, n: number, action: "Take" | "Store", run: () => void): HTMLElement {
+    const kind = (ITEMS[id]?.kind ?? "material") as ItemKind;
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "loot-item";
+    row.append(iconNode(id, kind));
+    const main = document.createElement("span");
+    main.className = "loot-main";
+    const name = document.createElement("span");
+    name.className = "loot-name";
+    name.textContent = itemName(id);
+    const meta = document.createElement("span");
+    meta.className = "loot-meta";
+    meta.textContent = `${kind} - ${n}`;
+    main.append(name, meta);
+    const tag = document.createElement("span");
+    tag.className = "loot-tag";
+    tag.textContent = action;
+    row.append(main, tag);
+    row.addEventListener("click", run);
+    return row;
+  }
+
+  function refreshLoot(): void {
+    if (!lootOpen || !lootSource) return;
+    const info = lootInfo(lootSource);
+    if (!info) {
+      closeLoot();
+      return;
+    }
+    if (lootTitleEl) lootTitleEl.textContent = info.title;
+    if (lootSubEl) lootSubEl.textContent = info.sub;
+    if (lootContainerEl) {
+      lootContainerEl.textContent = "";
+      if (info.items.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "inv-empty";
+        empty.textContent = "Empty";
+        lootContainerEl.appendChild(empty);
+      } else {
+        for (const stack of info.items) {
+          lootContainerEl.appendChild(
+            lootRow(stack.id, stack.n, "Take", () => {
+              if (lootSource && takeLoot(state, world, lootSource, stack.id)) afterLoot();
+            }),
+          );
+        }
+      }
+    }
+    if (lootBagEl) {
+      lootBagEl.textContent = "";
+      const items = inventoryList(state);
+      if (items.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "inv-empty";
+        empty.textContent = "Bag is empty";
+        lootBagEl.appendChild(empty);
+      } else {
+        for (const stack of items) {
+          lootBagEl.appendChild(
+            lootRow(stack.id, stack.n, "Store", () => {
+              if (lootSource && storeLoot(state, world, lootSource, stack.id)) afterLoot();
+            }),
+          );
+        }
+      }
+    }
+    if (lootTakeAll) lootTakeAll.disabled = info.items.length === 0;
+    if (lootStoreAll) lootStoreAll.disabled = itemTotal(state) === 0;
+  }
+
+  function afterLoot(): void {
+    refreshHud();
+    refreshLoot();
+    save();
+  }
+
+  function openLoot(source: LootSource): void {
+    if (state.dead) return;
+    lootSource = source;
+    lootOpen = true;
+    if (inventoryOpen) toggleInventory(false);
+    if (buildOpen) toggleBuild(false);
+    if (tradeOpen) toggleTrade(false);
+    if (moreOpen) toggleMore(false);
+    if (lootPanelEl) lootPanelEl.classList.add("show");
+    refreshLoot();
+  }
+
+  function closeLoot(): void {
+    lootOpen = false;
+    lootSource = null;
+    if (lootPanelEl) lootPanelEl.classList.remove("show");
+  }
+
   function afterUse(): void {
     refreshHud();
     if (inventoryOpen) refreshInventory();
@@ -863,41 +1081,85 @@ function start(ctx: CanvasRenderingContext2D): void {
   }
 
   type Interaction =
-    | { kind: "dog"; label: string }
-    | { kind: "trader"; label: string }
-    | { kind: "search"; idx: number; label: string }
-    | { kind: "looted"; idx: number; label: string }
-    | { kind: "cook"; label: string }
-    | { kind: "sleep"; label: string }
-    | { kind: "gather"; idx: number; label: string }
-    | { kind: "harvest"; label: string }
+    | { kind: "drop"; id: number; label: string; verb: string }
+    | { kind: "body"; id: number; label: string; verb: string }
+    | { kind: "container"; idx: number; label: string; verb: string }
+    | { kind: "vehicle"; label: string; verb: string }
+    | { kind: "dog"; label: string; verb: string }
+    | { kind: "trader"; label: string; verb: string }
+    | { kind: "cook"; label: string; verb: string }
+    | { kind: "sleep"; label: string; verb: string }
+    | { kind: "gather"; idx: number; label: string; verb: string }
+    | { kind: "harvest"; label: string; verb: string }
     | null;
 
-  function interactionTarget(): Interaction {
-    const idx = nearestContainer(state, world);
-    if (idx >= 0) {
-      const c = world.containers[idx];
-      if (c) {
-        return c.looted
-          ? { kind: "looted", idx, label: "Already searched" }
-          : { kind: "search", idx, label: `Search ${CONTAINER_NAME[c.kind].toLowerCase()}` };
+  function nearestBody(): number {
+    let best = -1;
+    let bestD = 34 * 34;
+    for (let i = 0; i < state.zombies.length; i++) {
+      const z = state.zombies[i];
+      if (!z || !z.dead || z.loot.length === 0) continue;
+      const dx = z.x - state.player.x;
+      const dy = z.y - state.player.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
       }
     }
+    return best;
+  }
+
+  function containerText(idx: number): { label: string; verb: string } {
+    const c = world.containers[idx];
+    if (!c) return { label: "Open", verb: "Open" };
+    if (c.kind === "car") {
+      return c.looted ? { label: "Open trunk", verb: "Open" } : { label: "Search trunk", verb: "Search" };
+    }
+    const name = CONTAINER_NAME[c.kind].toLowerCase();
+    return c.looted ? { label: `Open ${name}`, verb: "Open" } : { label: `Search ${name}`, verb: "Search" };
+  }
+
+  function interactionTarget(): Interaction {
+    const drop = nearestDrop(state);
+    if (drop) {
+      return { kind: "drop", id: drop.id, label: `Pick up ${itemName(drop.item)}${drop.n > 1 ? ` x${drop.n}` : ""}`, verb: "Pick up" };
+    }
+    const body = nearestBody();
+    if (body >= 0) {
+      const z = state.zombies[body]!;
+      return { kind: "body", id: z.id, label: `Loot ${ZOMBIE_NAME[z.kind].toLowerCase()} body`, verb: "Loot" };
+    }
+    if (state.driving) return { kind: "vehicle", label: "Get out of truck", verb: "Exit" };
+    const idx = nearestContainer(state, world);
+    const truck = nearestVehicle(state);
+    if (idx >= 0 && truck) {
+      const c = world.containers[idx]!;
+      const cd = (c.x - state.player.x) ** 2 + (c.y - state.player.y) ** 2;
+      const td = (truck.x - state.player.x) ** 2 + (truck.y - state.player.y) ** 2;
+      if (td < cd) return { kind: "vehicle", label: "Get in driver door", verb: "Drive" };
+    }
+    if (idx >= 0) {
+      const text = containerText(idx);
+      return { kind: "container", idx, ...text };
+    }
+    if (truck) return { kind: "vehicle", label: "Get in driver door", verb: "Drive" };
     if (nearDog(state) && state.dog && !state.dog.recruited) {
-      return { kind: "dog", label: "Feed the dog" };
+      return { kind: "dog", label: "Feed the dog", verb: "Feed" };
     }
     const tpos = traderPos(world);
     const tdx = tpos.x - state.player.x;
     const tdy = tpos.y - state.player.y;
-    if (tdx * tdx + tdy * tdy < 46 * 46) return { kind: "trader", label: "Trade" };
+    if (tdx * tdx + tdy * tdy < 46 * 46) return { kind: "trader", label: "Trade", verb: "Trade" };
     const crop = nearestCrop(state);
-    if (crop && crop.growth >= 1) return { kind: "harvest", label: "Harvest berries" };
+    if (crop && crop.growth >= 1) return { kind: "harvest", label: "Harvest berries", verb: "Harvest" };
     if (fireNear(state, world, 52)) {
-      return { kind: "cook", label: (state.inventory.rawMeat ?? 0) > 0 ? "Cook meat" : "Warm by the fire" };
+      if ((state.inventory.rawMeat ?? 0) > 0) return { kind: "cook", label: "Cook meat", verb: "Cook" };
+      return { kind: "cook", label: "Warm by the fire", verb: "Warm" };
     }
-    if (nearestTent(48) >= 0) return { kind: "sleep", label: "Sleep until morning" };
+    if (nearestTent(48) >= 0) return { kind: "sleep", label: "Sleep until morning", verb: "Sleep" };
     const g = gatherableAt(state, world);
-    if (g >= 0) return { kind: "gather", idx: g, label: gatherLabel(world, g) };
+    if (g >= 0) return { kind: "gather", idx: g, label: gatherLabel(world, g), verb: "Gather" };
     return null;
   }
 
@@ -908,8 +1170,28 @@ function start(ctx: CanvasRenderingContext2D): void {
       showToast("Nothing to interact with");
       return;
     }
-    if (target.kind === "looted") {
-      showToast("Already searched");
+    if (target.kind === "drop") {
+      if (!pickupDrop(state, target.id)) showToast("Step closer");
+      afterUse();
+      return;
+    }
+    if (target.kind === "body") {
+      openLoot({ type: "body", id: target.id });
+      return;
+    }
+    if (target.kind === "container") {
+      if (!openContainer(state, world, target.idx)) {
+        showToast("Step closer");
+        return;
+      }
+      openLoot({ type: "container", index: target.idx });
+      save();
+      return;
+    }
+    if (target.kind === "vehicle") {
+      if (state.driving) exitVehicle(state);
+      else enterVehicle(state);
+      afterUse();
       return;
     }
     if (target.kind === "dog") {
@@ -933,11 +1215,8 @@ function start(ctx: CanvasRenderingContext2D): void {
       return;
     }
     if (target.kind === "cook") {
-      if ((state.inventory.rawMeat ?? 0) <= 0) {
-        showToast("Nothing to cook");
-        return;
-      }
-      cook(state);
+      if ((state.inventory.rawMeat ?? 0) > 0) cook(state);
+      else warmUp(state);
       afterUse();
       return;
     }
@@ -949,27 +1228,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       }
       sleepUntilMorning(state);
       afterUse();
-      return;
     }
-    trySearch(target.idx);
-  }
-
-  function trySearch(idx: number): void {
-    if (state.dead) return;
-    const c = world.containers[idx];
-    if (!c) return;
-    const res = searchContainer(state, world, idx);
-    if (!res.ok) {
-      showToast("Step closer");
-      return;
-    }
-    if (res.already) {
-      showToast("Already searched");
-      return;
-    }
-    showLoot(CONTAINER_NAME[c.kind], res.items);
-    refreshHud();
-    save();
   }
 
   const unlockAudio = (): void => audio.unlock();
@@ -1078,7 +1337,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       },
       search: () => {
         const idx = nearestContainer(state, world);
-        if (idx >= 0) trySearch(idx);
+        if (idx >= 0 && openContainer(state, world, idx)) openLoot({ type: "container", index: idx });
       },
       interact: tryInteract,
       useFood() {
@@ -1130,6 +1389,12 @@ function start(ctx: CanvasRenderingContext2D): void {
       },
       give(id: string, n: number) {
         state.inventory[id] = (state.inventory[id] ?? 0) + n;
+      },
+      drop(id: string, n: number) {
+        return dropItem(state, id, n);
+      },
+      drops() {
+        return state.drops.map((d) => ({ id: d.id, item: d.item, n: d.n, x: d.x, y: d.y }));
       },
       giveWeapon(id: WeaponId) {
         const empty = state.weapons.findIndex((w) => !w);
@@ -1221,6 +1486,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     visitedBiomes.add(prevBiome);
     seenPois.clear();
     if (lootEl) lootEl.hidden = true;
+    if (lootOpen) closeLoot();
     if (deathEl) deathEl.hidden = true;
     deathShown = false;
     refreshHud();
@@ -1259,17 +1525,23 @@ function start(ctx: CanvasRenderingContext2D): void {
   const desiredY = (): number => Math.min(WORLD_PX - VIEW_H, Math.max(0, state.player.y - VIEW_H / 2));
 
   function updatePrompt(): void {
-    if (state.dead) {
+    const menu = lootOpen || inventoryOpen || buildOpen || tradeOpen || moreOpen;
+    if (state.dead || menu) {
       if (promptEl) promptEl.hidden = true;
+      if (quickAction) quickAction.disabled = true;
+      if (qActionVerb) qActionVerb.textContent = "";
       promptState = "";
       return;
     }
-    const next = interactionTarget()?.label ?? "";
+    const target = interactionTarget();
+    const next = target?.label ?? "";
+    if (quickAction) quickAction.disabled = !target;
+    if (qActionVerb) qActionVerb.textContent = target?.verb ?? "";
     if (next === promptState) return;
     promptState = next;
     if (promptEl && promptLabel) {
       if (next) {
-        promptLabel.textContent = `Search ${next.toLowerCase()}`;
+        promptLabel.textContent = next;
         promptEl.hidden = false;
       } else {
         promptEl.hidden = true;
@@ -1307,7 +1579,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (input.consumeInteract()) tryInteract();
     if (input.consumeHeal()) tryHeal();
     let steps = 0;
-    const menuOpen = buildOpen || tradeOpen || inventoryOpen || moreOpen;
+    const menuOpen = buildOpen || tradeOpen || inventoryOpen || moreOpen || lootOpen;
     if (menuOpen) acc = 0;
     while (acc >= SIM_DT && steps < 8 && !state.dead && !menuOpen) {
       step(state, world, inp);

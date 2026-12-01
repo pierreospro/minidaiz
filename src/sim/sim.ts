@@ -2,7 +2,7 @@ import { blockedAt, WORLD_PX, type World } from "./world";
 import { updateStructures } from "./base";
 import { createVehicle, updateVehicle, type Vehicle } from "./vehicles";
 import { createDog, spawnBandits, updateDog, type Dog } from "./people";
-import type { LootStack } from "./loot";
+import { itemName, type LootStack } from "./loot";
 import { PLAYER_MAX_HP, updateCombat, type Particle, type Zombie } from "./combat";
 import {
   WEAPON_ITEM,
@@ -34,6 +34,8 @@ export interface InputState {
   sprint: boolean;
   attack: boolean;
   melee: boolean;
+  moveX?: number;
+  moveY?: number;
 }
 
 export interface Player {
@@ -60,6 +62,14 @@ export interface Tracer {
   max: number;
 }
 
+export interface DroppedItem {
+  id: number;
+  item: string;
+  n: number;
+  x: number;
+  y: number;
+}
+
 export interface GameState {
   seed: number;
   ticks: number;
@@ -67,6 +77,8 @@ export interface GameState {
   day: number;
   player: Player;
   inventory: Record<string, number>;
+  drops: DroppedItem[];
+  nextDropId: number;
   zombies: Zombie[];
   particles: Particle[];
   notices: string[];
@@ -136,6 +148,8 @@ export function createState(world: World): GameState {
       iframe: 0,
     },
     inventory: { bandage: 2, cannedBeans: 2, waterBottle: 2, pistolAmmo: 12 },
+    drops: [],
+    nextDropId: 1,
     zombies: [],
     particles: [],
     notices: [],
@@ -177,14 +191,17 @@ export function step(s: GameState, w: World, inp: InputState): void {
     s.day += 1;
   }
 
-  let dx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-  let dy = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
-  const moving = dx !== 0 || dy !== 0;
+  let dx = inp.moveX ?? (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+  let dy = inp.moveY ?? (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
+  let mag = Math.hypot(dx, dy);
+  if (mag > 1) {
+    dx /= mag;
+    dy /= mag;
+    mag = 1;
+  }
+  const moving = mag > 0.04;
 
   if (moving) {
-    const len = Math.hypot(dx, dy);
-    dx /= len;
-    dy /= len;
     if (Math.abs(dx) >= Math.abs(dy)) s.player.dir = dx > 0 ? 2 : 3;
     else s.player.dir = dy > 0 ? 0 : 1;
   }
@@ -192,7 +209,7 @@ export function step(s: GameState, w: World, inp: InputState): void {
   const canSprint = inp.sprint && s.vitals.stamina > 2;
   const speed = canSprint ? SPRINT : WALK;
   s.player.moving = moving;
-  s.player.speed = moving ? speed : 0;
+  s.player.speed = moving ? speed * mag : 0;
   s.player.anim += moving ? SIM_DT * (inp.sprint ? 12 : 8) : SIM_DT * 2.4;
 
   if (!s.driving && moving) {
@@ -248,22 +265,150 @@ export function nearestContainer(s: GameState, w: World): number {
   return best;
 }
 
-export interface SearchResult {
-  ok: boolean;
-  already: boolean;
-  items: LootStack[];
+export interface LootSource {
+  type: "container" | "body";
+  index?: number;
+  id?: number;
 }
 
-export function searchContainer(s: GameState, w: World, index: number): SearchResult {
+export function openContainer(s: GameState, w: World, index: number): boolean {
   const c = w.containers[index];
-  if (!c) return { ok: false, already: false, items: [] };
+  if (!c) return false;
   const dx = c.x - s.player.x;
   const dy = c.y - s.player.y;
-  if (dx * dx + dy * dy > REACH * REACH) return { ok: false, already: false, items: [] };
-  if (c.looted) return { ok: true, already: true, items: [] };
+  if (dx * dx + dy * dy > REACH * REACH) return false;
   c.looted = true;
-  for (const stack of c.loot) pickupStack(s, stack.id, stack.n);
-  return { ok: true, already: false, items: c.loot.slice() };
+  return true;
+}
+
+export function lootSourceItems(s: GameState, w: World, source: LootSource): LootStack[] | null {
+  if (source.type === "container") {
+    const c = source.index === undefined ? undefined : w.containers[source.index];
+    return c ? c.loot : null;
+  }
+  const z = s.zombies.find((x) => x.id === source.id);
+  return z ? z.loot : null;
+}
+
+export function takeLoot(s: GameState, w: World, source: LootSource, itemId: string): boolean {
+  const items = lootSourceItems(s, w, source);
+  if (!items) return false;
+  const idx = items.findIndex((x) => x.id === itemId);
+  if (idx < 0) return false;
+  const stack = items[idx]!;
+  items.splice(idx, 1);
+  pickupStack(s, stack.id, stack.n);
+  return true;
+}
+
+export function storeLoot(s: GameState, w: World, source: LootSource, itemId: string): boolean {
+  const items = lootSourceItems(s, w, source);
+  if (!items) return false;
+  const n = Math.floor(s.inventory[itemId] ?? 0);
+  if (n <= 0) return false;
+  delete s.inventory[itemId];
+  const existing = items.find((x) => x.id === itemId);
+  if (existing) existing.n += n;
+  else items.push({ id: itemId, n });
+  return true;
+}
+
+export function takeAllLoot(s: GameState, w: World, source: LootSource): number {
+  const items = lootSourceItems(s, w, source);
+  if (!items) return 0;
+  let moved = 0;
+  for (const stack of items.splice(0)) {
+    pickupStack(s, stack.id, stack.n);
+    moved += stack.n;
+  }
+  return moved;
+}
+
+export function storeAllLoot(s: GameState, w: World, source: LootSource): number {
+  const items = lootSourceItems(s, w, source);
+  if (!items) return 0;
+  let moved = 0;
+  for (const id of Object.keys(s.inventory)) {
+    const n = Math.floor(s.inventory[id] ?? 0);
+    if (n <= 0) continue;
+    moved += n;
+    const existing = items.find((x) => x.id === id);
+    if (existing) existing.n += n;
+    else items.push({ id, n });
+    delete s.inventory[id];
+  }
+  return moved;
+}
+
+export function spawnDrop(s: GameState, id: string, n: number): DroppedItem {
+  const count = Math.max(1, Math.floor(n));
+  for (const d of s.drops) {
+    if (d.item === id && Math.hypot(d.x - s.player.x, d.y - s.player.y) < 26) {
+      d.n += count;
+      return d;
+    }
+  }
+  const a = (s.nextDropId * 2.399963) % (Math.PI * 2);
+  const d: DroppedItem = {
+    id: s.nextDropId++,
+    item: id,
+    n: count,
+    x: Math.min(WORLD_PX - 8, Math.max(8, s.player.x + Math.cos(a) * 12)),
+    y: Math.min(WORLD_PX - 2, Math.max(8, s.player.y + Math.sin(a) * 9 + 3)),
+  };
+  s.drops.push(d);
+  return d;
+}
+
+export function dropItem(s: GameState, id: string, n = 1): boolean {
+  const have = Math.floor(s.inventory[id] ?? 0);
+  if (have <= 0) return false;
+  const count = Math.min(have, Math.max(1, Math.floor(n)));
+  if (have === count) delete s.inventory[id];
+  else s.inventory[id] = have - count;
+  spawnDrop(s, id, count);
+  s.notices.push(`Dropped ${count}x ${itemName(id)}`);
+  return true;
+}
+
+export function dropWeapon(s: GameState, index: number): boolean {
+  const w = s.weapons[index];
+  if (!w) return false;
+  s.weapons[index] = null;
+  spawnDrop(s, w.id, 1);
+  if (s.slot === index) {
+    const next = s.weapons.findIndex((x) => x);
+    s.slot = next >= 0 ? next : 0;
+  }
+  s.notices.push(`Dropped ${itemName(w.id)}`);
+  return true;
+}
+
+export function nearestDrop(s: GameState): DroppedItem | null {
+  let best: DroppedItem | null = null;
+  let bestD = 34 * 34;
+  for (const d of s.drops) {
+    const dx = d.x - s.player.x;
+    const dy = d.y - s.player.y;
+    const dist = dx * dx + dy * dy;
+    if (dist < bestD) {
+      bestD = dist;
+      best = d;
+    }
+  }
+  return best;
+}
+
+export function pickupDrop(s: GameState, id: number): boolean {
+  const idx = s.drops.findIndex((d) => d.id === id);
+  if (idx < 0) return false;
+  const d = s.drops[idx]!;
+  const dx = d.x - s.player.x;
+  const dy = d.y - s.player.y;
+  if (dx * dx + dy * dy > 34 * 34) return false;
+  s.drops.splice(idx, 1);
+  pickupStack(s, d.item, d.n);
+  return true;
 }
 
 export function pickupStack(s: GameState, id: string, n: number): void {

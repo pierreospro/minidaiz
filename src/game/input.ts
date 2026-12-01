@@ -36,6 +36,10 @@ interface Stick extends StickState {
   id: number;
 }
 
+const STICK_RADIUS = 42;
+const DEAD_ZONE = 5;
+const SPRINT_AT = 36;
+
 const freshStick = (): Stick => ({ active: false, id: -1, ox: 0, oy: 0, dx: 0, dy: 0, dist: 0 });
 
 export function createInput(target: HTMLElement): InputSource {
@@ -117,13 +121,10 @@ export function createInput(target: HTMLElement): InputSource {
     const dx = e.clientX - s.ox;
     const dy = e.clientY - s.oy;
     const d = Math.hypot(dx, dy);
-    if (d > 14) {
-      s.ox = e.clientX - (dx / d) * 14;
-      s.oy = e.clientY - (dy / d) * 14;
-    }
-    s.dx = e.clientX - s.ox;
-    s.dy = e.clientY - s.oy;
-    s.dist = Math.hypot(s.dx, s.dy);
+    const k = d > STICK_RADIUS ? STICK_RADIUS / d : 1;
+    s.dx = dx * k;
+    s.dy = dy * k;
+    s.dist = Math.min(d, STICK_RADIUS);
   };
   const onUp = (e: PointerEvent): void => {
     if (e.pointerType === "mouse") {
@@ -179,14 +180,16 @@ export function createInput(target: HTMLElement): InputSource {
         inp.attack = true;
         attackQueued = false;
       }
-      if (move.active && move.dist > 12) {
-        if (move.dx > 12) inp.right = true;
-        if (move.dx < -12) inp.left = true;
-        if (move.dy > 12) inp.down = true;
-        if (move.dy < -12) inp.up = true;
-        if (move.dist > 78) inp.sprint = true;
+      if (move.active && move.dist > DEAD_ZONE) {
+        inp.moveX = move.dx / STICK_RADIUS;
+        inp.moveY = move.dy / STICK_RADIUS;
+        inp.right = inp.moveX > 0.3;
+        inp.left = inp.moveX < -0.3;
+        inp.down = inp.moveY > 0.3;
+        inp.up = inp.moveY < -0.3;
+        if (move.dist > SPRINT_AT) inp.sprint = true;
       }
-      if (aim.active && aim.dist > 14) inp.attack = true;
+      if (aim.active && aim.dist > 9) inp.attack = true;
       return inp;
     },
     readAim(): AimInput | null {

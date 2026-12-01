@@ -1,6 +1,6 @@
 import { hash2 } from "../engine/rng";
 import { blockedAt, WORLD_PX, type World } from "./world";
-import { itemName, type LootStack } from "./loot";
+import type { LootStack } from "./loot";
 import { addBleeding, addInfection, applyDamage, bandage as patchWounds, spendStamina } from "./survival";
 import {
   WEAPONS,
@@ -18,7 +18,7 @@ export const PLAYER_MAX_HP = 100;
 export const MELEE_RANGE = 34;
 export const MELEE_DAMAGE = 38;
 export const MELEE_COOLDOWN = 0.42;
-export const CORPSE_LIFE = 9;
+export const CORPSE_LIFE = 75;
 export const ZOMBIE_MAX = 26;
 export const DAY_TARGET = 8;
 export const NIGHT_TARGET = 15;
@@ -45,6 +45,7 @@ export interface Zombie {
   aggro: number;
   dead: boolean;
   corpse: number;
+  loot: LootStack[];
   seed: number;
 }
 
@@ -130,6 +131,7 @@ export function spawnZombie(s: GameState, w: World, x: number, y: number, kind: 
     aggro: 0,
     dead: false,
     corpse: 0,
+    loot: [],
     seed: Math.floor(hash2(sx, sy, s.seed ^ 0x51f15e) * 0xffffff),
   };
   s.zombies.push(z);
@@ -219,29 +221,25 @@ function moveBody(
   return false;
 }
 
-function dropOnKill(s: GameState, z: Zombie): void {
+function dropOnKill(s: GameState, z: Zombie): LootStack[] {
+  const stacks: LootStack[] = [];
   if (z.kind === "bandit") {
-    const stacks: LootStack[] =
-      hash2(z.seed, 3, s.seed) < 0.55
-        ? [{ id: "pistolAmmo", n: 3 + Math.floor(hash2(z.seed, 4, s.seed) * 4) }]
-        : [{ id: "bandage", n: 1 }];
-    if (hash2(z.seed, 5, s.seed) < 0.45) stacks.push({ id: "scrap", n: 1 });
-    for (const stack of stacks) {
-      s.inventory[stack.id] = (s.inventory[stack.id] ?? 0) + stack.n;
-      s.notices.push(`+${stack.n}x ${itemName(stack.id)}`);
+    if (hash2(z.seed, 3, s.seed) < 0.55) {
+      stacks.push({ id: "pistolAmmo", n: 3 + Math.floor(hash2(z.seed, 4, s.seed) * 4) });
+    } else {
+      stacks.push({ id: "bandage", n: 1 });
     }
-    return;
+    if (hash2(z.seed, 5, s.seed) < 0.45) stacks.push({ id: "scrap", n: 1 });
+    return stacks;
   }
   const roll = hash2(z.seed, s.kills, s.seed);
-  if (roll > 0.62) return;
+  if (roll > 0.62) return stacks;
   const pick = hash2(z.seed, s.ticks, s.seed ^ 0xabc);
-  let stack: LootStack;
-  if (pick < 0.34) stack = { id: "cloth", n: 1 + Math.floor(hash2(z.seed, 7, s.seed) * 2) };
-  else if (pick < 0.64) stack = { id: "bandage", n: 1 };
-  else if (pick < 0.84) stack = { id: "scrap", n: 1 };
-  else stack = { id: "energyBar", n: 1 };
-  s.inventory[stack.id] = (s.inventory[stack.id] ?? 0) + stack.n;
-  s.notices.push(`+${stack.n}x ${itemName(stack.id)}`);
+  if (pick < 0.34) stacks.push({ id: "cloth", n: 1 + Math.floor(hash2(z.seed, 7, s.seed) * 2) });
+  else if (pick < 0.64) stacks.push({ id: "bandage", n: 1 });
+  else if (pick < 0.84) stacks.push({ id: "scrap", n: 1 });
+  else stacks.push({ id: "energyBar", n: 1 });
+  return stacks;
 }
 
 function applyHit(
@@ -270,9 +268,9 @@ function applyHit(
     z.dead = true;
     z.corpse = CORPSE_LIFE;
     s.kills += 1;
-    s.notices.push(`Downed ${ZOMBIE_NAME[z.kind].toLowerCase()}`);
+    z.loot = dropOnKill(s, z);
+    s.notices.push(`Downed ${ZOMBIE_NAME[z.kind].toLowerCase()}${z.loot.length > 0 ? " - loot the body" : ""}`);
     addParticles(s, z.x, z.y - 6, 12, "blood", z.seed ^ 0x77);
-    dropOnKill(s, z);
   }
 }
 

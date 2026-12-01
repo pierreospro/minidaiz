@@ -1,6 +1,6 @@
 import { buildArt, type Art, type Ctx, type Factory, type Sprite } from "./art";
 import { hash2 } from "../engine/rng";
-import { nightAmount, REACH, type GameState, type Structure } from "../sim/sim";
+import { nightAmount, REACH, type DroppedItem, type GameState, type Structure } from "../sim/sim";
 import type { Zombie } from "../sim/combat";
 import { BIOME_INFO, biomeName } from "../sim/biomes";
 import { G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
@@ -219,7 +219,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     const { sprite, dx, dy } = containerSprite(c);
     const shadowR = c.kind === "car" ? 18 : c.kind === "locker" ? 7 : 6;
     drawShadow(ctx, ox, oy, shadowR);
-    if (near && !c.looted) {
+    if (near && (!c.looted || c.loot.length > 0)) {
       const pulse = 0.5 + Math.sin(elapsed * 5) * 0.18;
       ctx.strokeStyle = `rgba(255,220,128,${pulse.toFixed(3)})`;
       ctx.lineWidth = 1.2;
@@ -228,11 +228,39 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.stroke();
     }
     blit(ctx, sprite, ox - dx, oy - dy);
-    if (c.looted) {
+    if (c.looted && c.loot.length === 0) {
       ctx.fillStyle = "rgba(20,22,20,0.35)";
       ctx.beginPath();
       ctx.ellipse(ox, oy - 1, shadowR * 0.9, shadowR * 0.5, 0, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  function drawDrop(ctx: Ctx, d: DroppedItem, ox: number, oy: number, elapsed: number, near: boolean): void {
+    const icon = art.itemIcons[d.item];
+    drawShadow(ctx, ox, oy, 4.5);
+    if (near) {
+      const pulse = 0.5 + Math.sin(elapsed * 5 + d.id) * 0.18;
+      ctx.strokeStyle = `rgba(255,220,128,${pulse.toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(ox, oy - 1, 10, 5.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const bob = Math.sin(elapsed * 2.8 + d.id) * 0.8;
+    if (icon) ctx.drawImage(icon.canvas, ox - 8, oy - 18 + bob, 16, 16);
+    if (d.n > 1) {
+      ctx.font = "600 7px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const label = d.n > 99 ? "99+" : String(d.n);
+      const tw = ctx.measureText(label).width + 4;
+      ctx.fillStyle = "rgba(13,17,16,0.86)";
+      ctx.beginPath();
+      ctx.roundRect(ox + 2, oy - 12, tw, 8, 4);
+      ctx.fill();
+      ctx.fillStyle = "#f0c463";
+      ctx.fillText(label, ox + 2 + tw / 2, oy - 7.6);
     }
   }
 
@@ -432,6 +460,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       c?: Container;
       z?: Zombie;
       st?: Structure;
+      d?: DroppedItem;
     }
     const drawables: Drawable[] = [];
     for (let i = start; i < end; i++) {
@@ -460,6 +489,13 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const ox = Math.round(st.x) - cx;
       if (ox < -60 || ox > VW + 60) continue;
       drawables.push({ y: st.y, st });
+    }
+    for (const d of state.drops) {
+      const oy = Math.round(d.y) - cy;
+      if (oy < -40 || oy > VH + 40) continue;
+      const ox = Math.round(d.x) - cx;
+      if (ox < -40 || ox > VW + 40) continue;
+      drawables.push({ y: d.y, d });
     }
     drawables.sort((a, b) => a.y - b.y);
 
@@ -524,6 +560,13 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         drawZombieBody(ctx, d.z, Math.round(d.z.x) - cx, Math.round(d.z.y) - cy, elapsed);
       } else if (d.st) {
         drawStructure(ctx, d.st, Math.round(d.st.x) - cx, Math.round(d.st.y) - cy, elapsed);
+      } else if (d.d) {
+        const drop = d.d;
+        const ox = Math.round(drop.x) - cx;
+        const oy = Math.round(drop.y) - cy;
+        const dx = drop.x - state.player.x;
+        const dy = drop.y - state.player.y;
+        drawDrop(ctx, drop, ox, oy, elapsed, dx * dx + dy * dy <= 34 * 34);
       }
     }
     if (!playerDrawn) drawPlayer();
