@@ -153,6 +153,11 @@ const truckShot = shot();
 const truckDiff = diff(base, truckShot);
 state.driving = false;
 state.vehicle = null;
+const noVehicle = shot();
+state.vehicle = { x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 0, fuel: 70, hp: 110 };
+const parkedShot = shot();
+const parkedDiff = diff(noVehicle, parkedShot);
+state.vehicle = null;
 
 state.dog = { x: state.player.x + 36, y: state.player.y + 12, hp: 60, recruited: true, down: false, cool: 0, anim: 1.2 };
 const dogShot = shot();
@@ -185,6 +190,7 @@ const checks = {
   camperInteriorVisible: camperDiff.pixels > 200,
   dogVisible: dogDiff.pixels > 60,
   truckVisible: truckDiff.pixels > 250,
+  parkedCamperVisible: parkedDiff.pixels > 250,
   structuresVisible: buildDiff.pixels > 400,
   tracerVisible: tracerDiff.pixels > 80,
   rainVisible: rainDiff.pixels > 1500 && rainBlue > clearBlue + 1,
@@ -228,6 +234,7 @@ console.log(
       tracerDiff,
       buildDiff,
       truckDiff,
+      parkedDiff,
       dogDiff,
       camperDiff,
       playerScreen: { x: playerScreenX, y: playerScreenY },

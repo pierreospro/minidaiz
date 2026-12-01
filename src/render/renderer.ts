@@ -5,6 +5,7 @@ import type { Zombie } from "../sim/combat";
 import { BIOME_INFO, biomeName } from "../sim/biomes";
 import { BUILDING_NAME, G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
 import { weatherAt } from "../sim/survival";
+import type { Vehicle } from "../sim/vehicles";
 import { traderPos } from "../sim/people";
 
 export interface Viewport {
@@ -177,6 +178,69 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     ctx.beginPath();
     ctx.ellipse(x, y - 5, 1.2, 2.2, 0, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  function drawCamper(ctx: Ctx, v: Vehicle, x: number, y: number, driving: boolean): void {
+    drawShadow(ctx, x, y - 1, 18);
+    ctx.save();
+    ctx.translate(x, y - 6);
+    ctx.rotate(v.angle);
+
+    ctx.fillStyle = "#171918";
+    for (const wx of [-14, 12]) {
+      for (const wy of [-12, 9]) {
+        ctx.beginPath();
+        ctx.roundRect(wx - 4, wy, 9, 4, 2);
+        ctx.fill();
+      }
+    }
+
+    const body = ctx.createLinearGradient(0, -10, 0, 10);
+    body.addColorStop(0, "#e3dcc6");
+    body.addColorStop(0.55, "#d2c9af");
+    body.addColorStop(1, "#b3aa90");
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.roundRect(-21, -10, 42, 20, 5);
+    ctx.fill();
+
+    ctx.fillStyle = "#9e957c";
+    ctx.fillRect(-21, 5, 42, 5);
+    ctx.fillStyle = "#5a6a51";
+    ctx.fillRect(-21, -1, 42, 3);
+
+    ctx.fillStyle = "#2e3d3e";
+    for (const wx of [-16, -8, 0]) {
+      ctx.beginPath();
+      ctx.roundRect(wx, -7, 6, 5, 1);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.roundRect(8, -7, 8, 12, 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#e8f1de";
+    ctx.fillRect(20, -6, 2, 4);
+    ctx.fillRect(20, 2, 2, 4);
+
+    ctx.fillStyle = "#c3bda6";
+    ctx.beginPath();
+    ctx.roundRect(-5, -13, 10, 3, 1);
+    ctx.fill();
+
+    if (v.hp < 60) {
+      ctx.fillStyle = "rgba(26,21,17,0.55)";
+      ctx.beginPath();
+      ctx.roundRect(-15, -8, 10, 6, 2);
+      ctx.fill();
+    }
+    if (driving) {
+      ctx.fillStyle = "rgba(255,235,170,0.5)";
+      ctx.beginPath();
+      ctx.ellipse(23, 0, 7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawProp(ctx: Ctx, p: Prop, ox: number, oy: number, elapsed: number): void {
@@ -497,6 +561,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       z?: Zombie;
       st?: Structure;
       d?: DroppedItem;
+      v?: Vehicle;
     }
     const drawables: Drawable[] = [];
     for (let i = start; i < end; i++) {
@@ -526,6 +591,12 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       if (ox < -60 || ox > VW + 60) continue;
       drawables.push({ y: st.y, st });
     }
+    if (state.vehicle && !state.driving) {
+      const v = state.vehicle;
+      const oy = Math.round(v.y) - cy;
+      const ox = Math.round(v.x) - cx;
+      if (oy > -80 && oy < VH + 80 && ox > -80 && ox < VW + 80) drawables.push({ y: v.y, v });
+    }
     for (const d of state.drops) {
       const oy = Math.round(d.y) - cy;
       if (oy < -40 || oy > VH + 40) continue;
@@ -539,32 +610,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       playerDrawn = true;
       if (state.driving && state.vehicle) {
         const v = state.vehicle;
-        const vx = Math.round(v.x) - cx;
-        const vy = Math.round(v.y) - cy;
-        drawShadow(ctx, vx, vy - 1, 17);
-        ctx.save();
-        ctx.translate(vx, vy - 8);
-        ctx.rotate(v.angle);
-        ctx.fillStyle = "#3f4a41";
-        ctx.beginPath();
-        ctx.roundRect(-19, -9, 38, 18, 3);
-        ctx.fill();
-        ctx.fillStyle = "#5c6a5b";
-        ctx.fillRect(-19, -9, 38, 5);
-        ctx.fillStyle = "#27302b";
-        ctx.fillRect(4, -7, 12, 14);
-        ctx.fillStyle = "#8fa8b8";
-        ctx.fillRect(13, -6, 4, 12);
-        ctx.fillStyle = "#1b1d1c";
-        for (const wx of [-13, 12]) {
-          ctx.fillRect(wx - 4, -12, 8, 4);
-          ctx.fillRect(wx - 4, 8, 8, 4);
-        }
-        if (v.hp < 60) {
-          ctx.fillStyle = "rgba(20,16,14,0.55)";
-          ctx.fillRect(-6, -8, 9, 6);
-        }
-        ctx.restore();
+        drawCamper(ctx, v, Math.round(v.x) - cx, Math.round(v.y) - cy, true);
         return;
       }
       drawShadow(ctx, playerX, playerY - 1, 6);
@@ -603,6 +649,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         const dx = drop.x - state.player.x;
         const dy = drop.y - state.player.y;
         drawDrop(ctx, drop, ox, oy, elapsed, dx * dx + dy * dy <= 34 * 34);
+      } else if (d.v) {
+        drawCamper(ctx, d.v, Math.round(d.v.x) - cx, Math.round(d.v.y) - cy, false);
       }
     }
     if (!playerDrawn) drawPlayer();
