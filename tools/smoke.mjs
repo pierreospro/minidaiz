@@ -110,6 +110,40 @@ if (api) {
   };
 }
 
+let inventoryFlow = null;
+if (api) {
+  api.give("cannedBeans", 2);
+  const inventoryNode = doc.getElementById("inventory");
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "i" }));
+  await wait(140);
+  const open = inventoryNode?.classList.contains("show") ?? false;
+  const weaponCards = inventoryNode?.querySelectorAll("#invweapons .inv-card").length ?? 0;
+  const supplyCards = inventoryNode?.querySelectorAll("#invsupplies .inv-card").length ?? 0;
+  const summary = doc.getElementById("invsummary")?.textContent ?? "";
+  const beansBefore = api.state.inventory.cannedBeans ?? 0;
+  const eatCards = Array.from(inventoryNode?.querySelectorAll("#invsupplies button.inv-card") ?? []).filter(
+    (el) => el.querySelector(".inv-use")?.textContent === "Eat",
+  );
+  eatCards[0]?.click();
+  await wait(160);
+  const beansAfter = api.state.inventory.cannedBeans ?? 0;
+  const summaryAfter = doc.getElementById("invsummary")?.textContent ?? "";
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  await wait(80);
+  const closed = inventoryNode ? !inventoryNode.classList.contains("show") : false;
+  inventoryFlow = {
+    open,
+    closed,
+    weaponCards,
+    supplyCards,
+    summary,
+    summaryAfter,
+    beansBefore,
+    beansAfter,
+    ateFromBag: beansAfter === beansBefore - 1,
+  };
+}
+
 const seedBefore = doc.getElementById("seed")?.textContent ?? "";
 
 let combat = null;
@@ -395,6 +429,15 @@ const baseOk =
   baseFlow.ammo.includes("/") &&
   baseFlow.res.includes("Wood");
 
+const inventoryOk =
+  !!inventoryFlow &&
+  inventoryFlow.open === true &&
+  inventoryFlow.closed === true &&
+  inventoryFlow.weaponCards === 3 &&
+  inventoryFlow.supplyCards >= 1 &&
+  inventoryFlow.summary.includes("carried") &&
+  inventoryFlow.ateFromBag === true;
+
 const lootOk =
   !!lootFlow &&
   lootFlow.lootPopupVisible === true &&
@@ -411,6 +454,7 @@ const out = {
     errors.length === 0 &&
     interactToast === "Nothing to cook" &&
     lootOk &&
+    inventoryOk &&
     survivalOk &&
     campOk &&
     baseOk &&
@@ -431,6 +475,8 @@ const out = {
   },
   interactToast,
   lootFlow,
+  inventoryFlow,
+  inventoryOk,
   combat,
   combatOk,
   survival,

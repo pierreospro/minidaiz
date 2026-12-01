@@ -27,11 +27,12 @@
       .dim { color: var(--dim); }
       .accent { color: var(--accent); }
 
-      #readout { position: absolute; left: 14px; top: 12px; min-width: 112px; }
+      #topleft { position: absolute; left: 14px; top: 12px; width: 158px; display: flex; flex-direction: column; gap: 8px; }
+      #readout { align-self: flex-start; min-width: 112px; }
       #readout .row1 { display: flex; gap: 6px; align-items: baseline; }
       #biome { font-weight: 600; color: #e9e2cf; letter-spacing: 0.02em; }
 
-      #vitals { position: absolute; left: 14px; top: 86px; width: 158px; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; }
+      #vitals { width: 158px; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; }
       .bar-row { display: flex; gap: 6px; align-items: center; }
       .bar-row .k { font-size: 8.5px; }
       .bar { flex: 1; height: 6px; border-radius: 4px; background: rgba(232,226,212,0.16); overflow: hidden; }
@@ -55,7 +56,7 @@
       #res { font-size: 9.5px; color: rgba(236,230,216,0.62); font-variant-numeric: tabular-nums; }
       #veh { font-size: 9.5px; color: #8fb9c4; font-variant-numeric: tabular-nums; }
       #veh[hidden] { display: none; }
-      #trade { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.62); z-index: 6; }
+      #trade { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.62); z-index: 6; pointer-events: auto; }
       #trade.show { display: grid; }
       #tradesheet { width: min(430px, 92vw); background: rgba(13,17,16,0.96); border: 1px solid rgba(232,226,212,0.22); border-radius: 10px; padding: 14px 16px; box-shadow: 0 18px 60px rgba(0,0,0,0.5); }
       #tradesheet h2 { margin: 0 0 2px; font-size: 14px; letter-spacing: 0.04em; color: #ece6d8; }
@@ -63,7 +64,7 @@
       #tradeclose { margin-top: 8px; width: 100%; padding: 8px; border-radius: 7px; border: 1px solid rgba(232,226,212,0.2); background: rgba(232,226,212,0.08); color: #ece6d8; font: inherit; font-size: 11px; cursor: pointer; }
       #questbtn { width: 100%; margin-top: 6px; padding: 8px; border-radius: 7px; border: 1px solid rgba(240,196,99,0.5); background: rgba(240,196,99,0.1); color: #f0c463; font: inherit; font-size: 11px; cursor: pointer; }
       #questbtn:disabled { opacity: 0.4; cursor: default; }
-      #build { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.62); z-index: 6; }
+      #build { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.62); z-index: 6; pointer-events: auto; }
       #build.show { display: grid; }
       #buildsheet { width: min(430px, 92vw); background: rgba(13,17,16,0.96); border: 1px solid rgba(232,226,212,0.22); border-radius: 10px; padding: 14px 16px; box-shadow: 0 18px 60px rgba(0,0,0,0.5); }
       #buildsheet h2 { margin: 0 0 2px; font-size: 14px; letter-spacing: 0.04em; color: #ece6d8; }
@@ -74,6 +75,61 @@
       .build-row .bc { font-size: 9.5px; color: #f0c463; }
       .build-row .bd { font-size: 9.5px; color: rgba(236,230,216,0.55); }
       .build-row .bk { margin-left: auto; font-size: 9px; color: rgba(236,230,216,0.4); text-align: right; }
+
+      #inventory { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.7); z-index: 7; pointer-events: auto; padding: 12px; }
+      #inventory.show { display: grid; }
+      #invsheet {
+        width: min(620px, 94vw); max-height: min(86vh, 720px); display: flex; flex-direction: column;
+        background: rgba(13,17,16,0.97); border: 1px solid rgba(232,226,212,0.22); border-radius: 12px;
+        padding: 14px 16px; box-shadow: 0 22px 70px rgba(0,0,0,0.58);
+      }
+      #invhead { display: flex; align-items: flex-start; gap: 10px; }
+      #invhead h2 { margin: 0; font-size: 16px; letter-spacing: 0.04em; color: #ece6d8; }
+      #invsummary { font-size: 10px; color: rgba(236,230,216,0.55); margin-top: 2px; }
+      #invclose {
+        margin-left: auto; flex: none; width: 30px; height: 30px; border-radius: 8px;
+        border: 1px solid rgba(232,226,212,0.2); background: rgba(232,226,212,0.08);
+        color: #ece6d8; font: inherit; font-size: 16px; line-height: 1; cursor: pointer;
+      }
+      #invbody { margin-top: 10px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding-right: 2px; }
+      #invsupplies { display: flex; flex-direction: column; gap: 12px; }
+      .inv-section-title { font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(240,196,99,0.85); margin-bottom: 5px; }
+      .inv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+      .inv-card {
+        display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 8px; text-align: left;
+        border-radius: 8px; border: 1px solid rgba(232,226,212,0.12); background: rgba(232,226,212,0.045);
+        color: inherit; font: inherit; width: 100%;
+      }
+      button.inv-card { cursor: pointer; }
+      button.inv-card:hover { background: rgba(232,226,212,0.09); border-color: rgba(240,196,99,0.35); }
+      button.inv-card:active { transform: scale(0.985); }
+      .inv-card.equipped { border-color: rgba(240,196,99,0.55); background: rgba(240,196,99,0.075); }
+      .inv-icon {
+        flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px;
+        font-size: 8px; font-weight: 700; letter-spacing: 0.04em; color: #151a15;
+        background: #a9b19e;
+      }
+      .inv-icon.food { background: #c9a24f; }
+      .inv-icon.water { background: #5f9fb8; }
+      .inv-icon.med { background: #c9857a; }
+      .inv-icon.ammo { background: #b0a26a; }
+      .inv-icon.tool { background: #9aa3b0; }
+      .inv-icon.material { background: #9c8b71; }
+      .inv-icon.rare { background: #c8a6d8; }
+      .inv-icon.weapon { background: #d7b46b; }
+      .inv-main { min-width: 0; flex: 1; }
+      .inv-name { display: block; font-size: 11.5px; color: #ece6d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .inv-meta { display: block; font-size: 9px; color: rgba(236,230,216,0.5); line-height: 1.35; }
+      .inv-use { flex: none; font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #f0c463; }
+      .inv-empty { font-size: 11px; color: rgba(236,230,216,0.52); padding: 8px 2px; }
+      #invfoot { display: flex; gap: 8px; margin-top: 12px; }
+      #invnewrun, #invclosebtn {
+        flex: 1; padding: 8px; border-radius: 8px; border: 1px solid rgba(232,226,212,0.2);
+        background: rgba(232,226,212,0.08); color: #ece6d8; font: inherit; font-size: 11px; cursor: pointer;
+      }
+      #invnewrun { border-color: rgba(232,226,212,0.14); color: rgba(236,230,216,0.62); }
+      #bagstat { pointer-events: auto; cursor: pointer; }
+      #bagstat:hover .v { color: var(--accent); }
 
       #stats { position: absolute; left: 14px; bottom: 12px; display: flex; gap: 10px; align-items: center; font-size: 11px; }
       #stats .stat { display: flex; gap: 4px; align-items: baseline; }
@@ -174,29 +230,72 @@
         .panel { font-size: 11px; }
         #banner-title { font-size: 17px; }
         #stats { font-size: 10px; }
-        #vitals { width: 132px; top: 82px; }
-        #gear { width: 132px; top: 188px; }
-        #readout { min-width: 96px; }
         #sys { gap: 6px; }
+      }
+
+      @media (max-width: 760px), (hover: none) and (pointer: coarse) {
+        #topleft {
+          left: max(8px, env(safe-area-inset-left, 0px)); top: max(8px, env(safe-area-inset-top, 0px));
+          width: 124px; gap: 4px;
+        }
+        #readout { min-width: 0; padding: 4px 7px; font-size: 10px; line-height: 1.3; border-radius: 6px; }
+        #readout .row1 { gap: 4px; }
+        #readout #coords { display: none; }
+        #vitals { width: 124px; padding: 4px 6px; gap: 2px; border-radius: 6px; }
+        #vitals .bar-row { gap: 4px; }
+        #vitals .bar-row .k { display: none; }
+        #vitals .bar { height: 4px; }
+        #vitals #hpnum { font-size: 9px; min-width: 14px; }
+        #vitals #statusline { font-size: 8px; line-height: 1.2; }
+        #gear {
+          left: max(8px, env(safe-area-inset-left, 0px)); bottom: max(8px, env(safe-area-inset-bottom, 0px));
+          top: auto; width: 132px; padding: 4px 7px; gap: 3px; border-radius: 6px;
+        }
+        #gear #wname { font-size: 9.5px; }
+        #gear #wammo { font-size: 9px; }
+        #gear #res { display: none; }
+        #gear #veh { font-size: 8.5px; }
+        #wsyms .wslot { font-size: 8px; padding: 1px 0; }
+        #stats, #sys { display: none; }
+        #actions { right: max(8px, env(safe-area-inset-right, 0px)); bottom: max(8px, env(safe-area-inset-bottom, 0px)); gap: 5px; }
+        #uses { grid-template-columns: repeat(4, 38px); gap: 4px; }
+        #uses button { width: 38px; height: 30px; font-size: 9px; border-radius: 7px; }
+        #actions #attackbtn { width: 58px; height: 58px; font-size: 12px; }
+        #promptwrap { bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
+        #prompt { padding: 6px 11px; font-size: 11.5px; }
+        #banner { top: 14%; padding: 5px 12px; }
+        #banner-title { font-size: 16px; }
+        #toast { top: calc(14% + 54px); font-size: 11px; }
+        #loot { bottom: calc(195px + env(safe-area-inset-bottom, 0px)); }
+        #inventory { padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
+        #invsheet { width: min(560px, 96vw); max-height: calc(100vh - 16px); padding: 11px 12px; }
+        #invhead h2 { font-size: 15px; }
+        #invbody { margin-top: 8px; }
+        .inv-grid { grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); }
+        .inv-card { min-height: 44px; }
+        .inv-name { font-size: 12px; }
+        #invfoot { margin-top: 9px; }
       }
     </style>
   </head>
   <body>
     <div id="stage"><canvas id="game" width="960" height="540"></canvas></div>
     <div id="hud">
-      <div class="panel" id="readout">
-        <div class="row1"><b id="clock">08:00</b> <span class="dim" id="day">day 1</span></div>
-        <div><span id="biome">Meadow</span> <span class="dim" id="weather">clear</span></div>
-        <div class="dim" id="coords">0, 0</div>
-      </div>
+      <div id="topleft">
+        <div class="panel" id="readout">
+          <div class="row1"><b id="clock">08:00</b> <span class="dim" id="day">day 1</span></div>
+          <div><span id="biome">Meadow</span> <span class="dim" id="weather">clear</span></div>
+          <div class="dim" id="coords">0, 0</div>
+        </div>
 
-      <div class="panel" id="vitals">
-        <div class="bar-row"><span class="k">HP</span><div class="bar"><i id="hpfill"></i></div><span id="hpnum">100</span></div>
-        <div class="bar-row"><span class="k">FD</span><div class="bar"><i id="foodfill"></i></div></div>
-        <div class="bar-row"><span class="k">WT</span><div class="bar"><i id="waterfill"></i></div></div>
-        <div class="bar-row"><span class="k">HT</span><div class="bar"><i id="heatfill"></i></div></div>
-        <div class="bar-row"><span class="k">ST</span><div class="bar"><i id="stamfill"></i></div></div>
-        <div id="statusline"></div>
+        <div class="panel" id="vitals">
+          <div class="bar-row"><span class="k">HP</span><div class="bar"><i id="hpfill"></i></div><span id="hpnum">100</span></div>
+          <div class="bar-row"><span class="k">FD</span><div class="bar"><i id="foodfill"></i></div></div>
+          <div class="bar-row"><span class="k">WT</span><div class="bar"><i id="waterfill"></i></div></div>
+          <div class="bar-row"><span class="k">HT</span><div class="bar"><i id="heatfill"></i></div></div>
+          <div class="bar-row"><span class="k">ST</span><div class="bar"><i id="stamfill"></i></div></div>
+          <div id="statusline"></div>
+        </div>
       </div>
 
       <div class="panel" id="gear">
@@ -207,7 +306,7 @@
       </div>
 
       <div class="panel" id="stats">
-        <div class="stat"><span class="k">Bag</span><span class="v" id="inv">0</span></div>
+        <div class="stat" id="bagstat"><span class="k">Bag</span><span class="v" id="inv">0</span></div>
         <div class="stat"><span class="k">Kills</span><span class="v" id="kills">0</span></div>
         <div class="stat"><span class="k">Sites</span><span class="v" id="poi">0/0</span></div>
       </div>
@@ -231,12 +330,36 @@
           <button id="buildbtn" type="button">Build</button>
           <button id="reloadbtn" type="button">Reload</button>
           <button id="drivebtn" type="button">Drive</button>
+          <button id="bagbtn" type="button">Bag</button>
         </div>
         <button id="attackbtn" type="button">Attack</button>
       </div>
 
       <div id="banner" hidden><div id="banner-title"></div><div id="banner-sub"></div></div>
       <div id="toast" hidden></div>
+
+      <div id="inventory">
+        <div id="invsheet" role="dialog" aria-modal="true" aria-labelledby="invtitle">
+          <div id="invhead">
+            <div>
+              <h2 id="invtitle">Bag</h2>
+              <div id="invsummary">0 carried</div>
+            </div>
+            <button id="invclose" type="button" aria-label="Close bag">&#215;</button>
+          </div>
+          <div id="invbody">
+            <div>
+              <div class="inv-section-title">Weapons</div>
+              <div class="inv-grid" id="invweapons"></div>
+            </div>
+            <div id="invsupplies"></div>
+          </div>
+          <div id="invfoot">
+            <button id="invclosebtn" type="button">Close</button>
+            <button id="invnewrun" type="button">New run</button>
+          </div>
+        </div>
+      </div>
 
       <div id="trade">
         <div id="tradesheet">

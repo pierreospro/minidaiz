@@ -8,6 +8,7 @@ import {
   createState,
   discoveredCount,
   drainNotices,
+  inventoryList,
   itemTotal,
   nearestContainer,
   searchContainer,
@@ -58,6 +59,7 @@ import {
   nearestCrop,
 } from "../sim/base";
 import {
+  ATTACHMENT_NAME,
   WEAPONS,
   activeWeapon,
   ammoFor,
@@ -66,7 +68,7 @@ import {
   switchWeapon,
   type WeaponId,
 } from "../sim/weapons";
-import { CONTAINER_NAME, itemName, type LootStack } from "../sim/loot";
+import { CONTAINER_NAME, ITEMS, itemName, type ItemKind, type LootStack } from "../sim/loot";
 
 const VIEW_W = 480;
 const VIEW_H = 270;
@@ -133,6 +135,15 @@ const eatBtn = document.getElementById("eatbtn") as HTMLButtonElement | null;
 const drinkBtn = document.getElementById("drinkbtn") as HTMLButtonElement | null;
 const bandageBtn = document.getElementById("bandagebtn") as HTMLButtonElement | null;
 const medsBtn = document.getElementById("medsbtn") as HTMLButtonElement | null;
+const bagBtn = document.getElementById("bagbtn") as HTMLButtonElement | null;
+const bagStat = document.getElementById("bagstat") as HTMLElement | null;
+const inventoryEl = document.getElementById("inventory");
+const invSummary = document.getElementById("invsummary");
+const invWeapons = document.getElementById("invweapons");
+const invSupplies = document.getElementById("invsupplies");
+const invClose = document.getElementById("invclose") as HTMLButtonElement | null;
+const invCloseBtn = document.getElementById("invclosebtn") as HTMLButtonElement | null;
+const invNewRun = document.getElementById("invnewrun") as HTMLButtonElement | null;
 
 let errorCount = 0;
 const showDiag = typeof location !== "undefined" && location.search.includes("diag");
@@ -292,6 +303,7 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   let buildOpen = false;
   let tradeOpen = false;
+  let inventoryOpen = false;
 
   function refreshTradeList(): void {
     if (!tradeListEl) return;
@@ -338,6 +350,7 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   function toggleTrade(open = !tradeOpen): void {
     tradeOpen = open;
+    if (tradeOpen && inventoryOpen) toggleInventory(false);
     if (!tradeEl) return;
     tradeEl.classList.toggle("show", tradeOpen);
     if (tradeOpen) refreshTradeList();
@@ -383,6 +396,7 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   function toggleBuild(open = !buildOpen): void {
     buildOpen = open;
+    if (buildOpen && inventoryOpen) toggleInventory(false);
     if (!buildEl) return;
     buildEl.classList.toggle("show", buildOpen);
     if (buildOpen) refreshBuildList();
@@ -398,14 +412,188 @@ function start(ctx: CanvasRenderingContext2D): void {
     }
   }
 
+  const EATABLE = new Set(["cannedBeans", "driedMeat", "energyBar", "berries", "cookedMeat"]);
+  const DRINKABLE = new Set(["waterBottle", "soda"]);
+  const ICON_LABEL: Record<ItemKind, string> = {
+    food: "FD",
+    water: "WT",
+    med: "MD",
+    ammo: "AM",
+    tool: "TL",
+    material: "MT",
+    rare: "RQ",
+    weapon: "GN",
+  };
+
+  function itemAction(id: string): string | null {
+    if (EATABLE.has(id)) return "Eat";
+    if (DRINKABLE.has(id)) return "Drink";
+    if (id === "bandage" || id === "antibiotics") return "Use";
+    return null;
+  }
+
+  function useInventoryItem(id: string): void {
+    if (EATABLE.has(id)) useFood(state, id);
+    else if (DRINKABLE.has(id)) useWater(state, id);
+    else if (id === "bandage") useBandage(state);
+    else if (id === "antibiotics") takeAntibiotics(state);
+    afterUse();
+    refreshInventory();
+  }
+
+  function itemCard(id: string, n: number): HTMLElement {
+    const def = ITEMS[id];
+    const kind = def?.kind ?? "material";
+    const action = itemAction(id);
+    const el = document.createElement(action ? "button" : "div");
+    el.className = "inv-card";
+    if (action) (el as HTMLButtonElement).type = "button";
+    const icon = document.createElement("span");
+    icon.className = `inv-icon ${kind}`;
+    icon.textContent = ICON_LABEL[kind];
+    const main = document.createElement("span");
+    main.className = "inv-main";
+    const name = document.createElement("span");
+    name.className = "inv-name";
+    name.textContent = itemName(id);
+    const meta = document.createElement("span");
+    meta.className = "inv-meta";
+    meta.textContent = `${kind === "med" ? "Medical" : kind === "material" ? "Material" : kind === "tool" ? "Tool" : kind === "rare" ? "Valuable" : kind === "ammo" ? "Ammo" : kind === "weapon" ? "Weapon" : kind === "water" ? "Water" : "Food"} \u00b7 ${n}`;
+    main.append(name, meta);
+    el.append(icon, main);
+    if (action) {
+      const use = document.createElement("span");
+      use.className = "inv-use";
+      use.textContent = action;
+      el.append(use);
+      el.addEventListener("click", () => useInventoryItem(id));
+    }
+    return el;
+  }
+
+  function weaponCard(i: number): HTMLElement {
+    const w = state.weapons[i];
+    const el = document.createElement(w ? "button" : "div");
+    el.className = `inv-card inv-weapon${w && i === state.slot ? " equipped" : ""}`;
+    if (w) (el as HTMLButtonElement).type = "button";
+    const icon = document.createElement("span");
+    icon.className = "inv-icon weapon";
+    icon.textContent = `S${i + 1}`;
+    const main = document.createElement("span");
+    main.className = "inv-main";
+    const name = document.createElement("span");
+    name.className = "inv-name";
+    name.textContent = w ? WEAPONS[w.id].name : "Empty slot";
+    const meta = document.createElement("span");
+    meta.className = "inv-meta";
+    if (w) {
+      const attachments = w.attachments.map((a) => ATTACHMENT_NAME[a]).join(", ") || "no attachments";
+      meta.textContent = `${w.mag}/${magCapacity(w)} mag \u00b7 ${Math.round(w.condition)}% \u00b7 ${attachments}`;
+    } else {
+      meta.textContent = "Find a gun to fill this slot";
+    }
+    main.append(name, meta);
+    const tag = document.createElement("span");
+    tag.className = "inv-use";
+    tag.textContent = w ? (i === state.slot ? "Equipped" : "Equip") : "";
+    el.append(icon, main, tag);
+    if (w) {
+      el.addEventListener("click", () => {
+        if (switchWeapon(state, i)) {
+          refreshHud();
+          refreshInventory();
+          save();
+        }
+      });
+    }
+    return el;
+  }
+
+  function refreshInventory(): void {
+    if (!invWeapons || !invSupplies || !invSummary) return;
+    const guns = state.weapons.filter(Boolean).length;
+    invSummary.textContent = `${itemTotal(state)} carried \u00b7 ${guns}/3 guns`;
+    invWeapons.textContent = "";
+    for (let i = 0; i < 3; i++) invWeapons.appendChild(weaponCard(i));
+
+    invSupplies.textContent = "";
+    const items = inventoryList(state);
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "inv-empty";
+      empty.textContent = "Bag is empty. Search crates, cars and backpacks.";
+      invSupplies.appendChild(empty);
+      return;
+    }
+    const groups: Array<{ title: string; kinds: ItemKind[] }> = [
+      { title: "Food & water", kinds: ["food", "water"] },
+      { title: "Medical", kinds: ["med"] },
+      { title: "Ammo", kinds: ["ammo"] },
+      { title: "Tools & materials", kinds: ["material", "tool"] },
+      { title: "Valuables & spares", kinds: ["rare", "weapon"] },
+    ];
+    for (const group of groups) {
+      const rows = items.filter((x) => group.kinds.includes((ITEMS[x.id]?.kind ?? "material") as ItemKind));
+      if (rows.length === 0) continue;
+      const section = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "inv-section-title";
+      title.textContent = group.title;
+      const grid = document.createElement("div");
+      grid.className = "inv-grid";
+      for (const row of rows) grid.appendChild(itemCard(row.id, row.n));
+      section.append(title, grid);
+      invSupplies.appendChild(section);
+    }
+  }
+
+  function toggleInventory(open = !inventoryOpen): void {
+    if (open && state.dead) return;
+    inventoryOpen = open;
+    if (inventoryEl) inventoryEl.classList.toggle("show", inventoryOpen);
+    if (inventoryOpen) {
+      if (buildOpen) toggleBuild(false);
+      if (tradeOpen) toggleTrade(false);
+      refreshInventory();
+    }
+  }
+
+  function openBuild(): void {
+    if (inventoryOpen) toggleInventory(false);
+    toggleBuild(true);
+  }
+
   if (buildBtn) {
     buildBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      toggleBuild();
+      openBuild();
+    });
+  }
+  if (bagBtn) {
+    bagBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      toggleInventory();
+    });
+  }
+  if (bagStat) bagStat.addEventListener("click", () => toggleInventory());
+  if (invClose) invClose.addEventListener("click", () => toggleInventory(false));
+  if (invCloseBtn) invCloseBtn.addEventListener("click", () => toggleInventory(false));
+  if (invNewRun) {
+    invNewRun.addEventListener("click", () => {
+      toggleInventory(false);
+      newRun();
     });
   }
   window.addEventListener("keydown", (e) => {
+    if (e.key === "i" || e.key === "I") {
+      if (!e.repeat) {
+        e.preventDefault();
+        toggleInventory();
+      }
+      return;
+    }
     if (e.key === "Escape") {
+      if (inventoryOpen) toggleInventory(false);
       if (buildOpen) toggleBuild(false);
       if (tradeOpen) toggleTrade(false);
     }
@@ -467,6 +655,7 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   function afterUse(): void {
     refreshHud();
+    if (inventoryOpen) refreshInventory();
     save();
   }
 
@@ -929,7 +1118,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (input.consumeInteract()) tryInteract();
     if (input.consumeHeal()) tryHeal();
     let steps = 0;
-    const menuOpen = buildOpen || tradeOpen;
+    const menuOpen = buildOpen || tradeOpen || inventoryOpen;
     if (menuOpen) acc = 0;
     while (acc >= SIM_DT && steps < 8 && !state.dead && !menuOpen) {
       step(state, world, inp);
