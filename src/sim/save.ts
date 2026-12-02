@@ -1,4 +1,5 @@
 import type { GameState, Dir, DroppedItem } from "./sim";
+import type { Wound } from "./survival";
 import { walkableNear, WORLD_PX, type World } from "./world";
 import { ITEMS, type LootStack } from "./loot";
 import { createEquipment, type EquipSlot, type Equipment } from "./equipment";
@@ -13,17 +14,17 @@ import {
   type WeaponInstance,
 } from "./weapons";
 
-export const SAVE_KEY = "minidaiz.save.v11";
-export const LEGACY_KEYS = ["minidaiz.save.v10", "minidaiz.save.v9", "minidaiz.save.v8", "minidaiz.save.v7", "minidaiz.save.v6", "minidaiz.save.v5", "minidaiz.save.v4", "minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
-export const SAVE_VERSION = 11;
+export const SAVE_KEY = "minidaiz.save.v12";
+export const LEGACY_KEYS = ["minidaiz.save.v11", "minidaiz.save.v10", "minidaiz.save.v9", "minidaiz.save.v8", "minidaiz.save.v7", "minidaiz.save.v6", "minidaiz.save.v5", "minidaiz.save.v4", "minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
+export const SAVE_VERSION = 12;
 
 export interface SaveV11 {
-  v: 11;
+  v: 12;
   seed: number;
   ticks: number;
   clock: number;
   day: number;
-  player: { x: number; y: number; dir: Dir; anim: number; hp: number };
+  player: { x: number; y: number; dir: Dir; anim: number; hp: number; wounds?: Wound[] };
   kills: number;
   xp: number;
   vitals: { food: number; water: number; warmth: number; stamina: number; bleeding: number; infection: number };
@@ -33,10 +34,13 @@ export interface SaveV11 {
   slot: number;
   structures: Array<{ id: number; kind: string; x: number; y: number; hp: number; fuel: number; growth: number; done: boolean }>;
   gathered: Array<[number, number]>;
-  vehicle: { x: number; y: number; angle: number; speed: number; fuel: number; hp: number } | null;
+  vehicle: { x: number; y: number; angle: number; speed: number; fuel: number; hp: number; armor?: number } | null;
   driving: boolean;
   dog: { x: number; y: number; hp: number; recruited: boolean; down: boolean } | null;
   questStage: number;
+  reputation?: number;
+  recruited?: number[];
+  proficiency?: Array<[string, number]>;
   banditSpawned: number[];
   looted: number[];
   discovered: number[];
@@ -52,7 +56,7 @@ export function serialize(s: GameState, w: World): string {
     ticks: s.ticks,
     clock: s.clock,
     day: s.day,
-    player: { x: s.player.x, y: s.player.y, dir: s.player.dir, anim: s.player.anim, hp: s.player.hp },
+    player: { x: s.player.x, y: s.player.y, dir: s.player.dir, anim: s.player.anim, hp: s.player.hp, wounds: s.player.wounds.map((w) => ({ ...w })) },
     kills: s.kills,
     xp: s.xp,
     vitals: {
@@ -85,13 +89,18 @@ export function serialize(s: GameState, w: World): string {
       .filter((k) => (s.gathered[Number(k)] ?? 0) > s.ticks)
       .map((k) => [Number(k), s.gathered[Number(k)] as number] as [number, number]),
     vehicle: s.vehicle
-      ? { x: s.vehicle.x, y: s.vehicle.y, angle: s.vehicle.angle, speed: s.vehicle.speed, fuel: s.vehicle.fuel, hp: s.vehicle.hp }
+      ? { x: s.vehicle.x, y: s.vehicle.y, angle: s.vehicle.angle, speed: s.vehicle.speed, fuel: s.vehicle.fuel, hp: s.vehicle.hp, armor: s.vehicle.armor }
       : null,
     driving: s.driving,
     dog: s.dog
       ? { x: s.dog.x, y: s.dog.y, hp: s.dog.hp, recruited: s.dog.recruited, down: s.dog.down }
       : null,
     questStage: s.questStage,
+    reputation: s.reputation,
+    recruited: s.villagers.filter((v) => v.recruited).map((v) => v.id),
+    proficiency: Object.keys(s.proficiency)
+      .filter((k) => (s.proficiency[k] ?? 0) > 0)
+      .map((k) => [k, Math.floor(s.proficiency[k] as number)] as [string, number]),
     banditSpawned: Object.keys(s.banditSpawned)
       .filter((k) => s.banditSpawned[Number(k)])
       .map(Number),
@@ -112,12 +121,26 @@ function readPlayer(p: unknown): SaveV11["player"] | null {
   if (!finite(pp.x) || !finite(pp.y) || !finite(pp.anim)) return null;
   const dir = pp.dir === 0 || pp.dir === 1 || pp.dir === 2 || pp.dir === 3 ? pp.dir : 0;
   const hp = finite(pp.hp) ? Math.min(100, Math.max(1, pp.hp)) : 100;
+  const wounds: Wound[] = [];
+  if (Array.isArray(pp.wounds)) {
+    for (const raw of pp.wounds) {
+      if (!raw || typeof raw !== "object") continue;
+      const r = raw as Record<string, unknown>;
+      if (!finite(r.zone) || !finite(r.sev)) continue;
+      wounds.push({
+        zone: Math.max(0, Math.min(5, Math.floor(r.zone))),
+        sev: Math.max(0, Math.min(3, Math.floor(r.sev))),
+        tourniquet: finite(r.tourniquet) ? Math.max(0, r.tourniquet) : 0,
+      });
+    }
+  }
   return {
     x: Math.min(WORLD_PX - 8, Math.max(8, pp.x)),
     y: Math.min(WORLD_PX - 2, Math.max(8, pp.y)),
     dir: dir as Dir,
     anim: pp.anim,
     hp,
+    wounds: wounds.length ? wounds : undefined,
   };
 }
 
@@ -271,6 +294,7 @@ function readVehicle(raw: unknown): SaveV11["vehicle"] {
     speed: 0,
     fuel: finite(r.fuel) ? Math.max(0, Math.min(100, r.fuel)) : 45,
     hp: finite(r.hp) ? Math.max(0, Math.min(200, r.hp)) : 120,
+    armor: finite(r.armor) ? Math.max(0, Math.min(3, Math.floor(r.armor))) : 0,
   };
 }
 
@@ -394,7 +418,7 @@ export function parseSave(raw: string | null): SaveV11 | null {
       containers: [],
     };
   }
-  if (d.v !== SAVE_VERSION && d.v !== 10 && d.v !== 9 && d.v !== 8) return null;
+  if (d.v !== SAVE_VERSION && d.v !== 11 && d.v !== 10 && d.v !== 9 && d.v !== 8) return null;
   const kills = finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0;
   return {
     v: SAVE_VERSION,
@@ -412,6 +436,9 @@ export function parseSave(raw: string | null): SaveV11 | null {
     driving: d.driving === true && readVehicle(d.vehicle) !== null,
     dog: readDog(d.dog),
     questStage: finite(d.questStage) ? Math.max(0, Math.min(4, Math.floor(d.questStage))) : 0,
+    reputation: finite(d.reputation) ? Math.max(0, Math.floor(d.reputation)) : 0,
+    recruited: Array.isArray(d.recruited) ? d.recruited.filter(finite).map((n) => Math.floor(n)) : [],
+    proficiency: readProficiency(d.proficiency),
     banditSpawned: Array.isArray(d.banditSpawned) ? d.banditSpawned.filter(finite).map((n) => Math.floor(n)) : [],
     looted: readIds(d.looted),
     discovered: readIds(d.discovered),
@@ -419,6 +446,18 @@ export function parseSave(raw: string | null): SaveV11 | null {
     containers: readContainerLoot(d.containers),
     camper: readCamper(d.camper),
   };
+}
+
+function readProficiency(raw: unknown): Array<[string, number]> {
+  const out: Array<[string, number]> = [];
+  if (!Array.isArray(raw)) return out;
+  for (const row of raw) {
+    if (!Array.isArray(row) || row.length < 2) continue;
+    const [id, xp] = row as [unknown, unknown];
+    if (typeof id !== "string" || !finite(xp) || xp <= 0) continue;
+    out.push([id, Math.floor(xp)]);
+  }
+  return out;
 }
 
 function readCamper(c: unknown): { stash: LootStack[] } | undefined {
@@ -448,6 +487,11 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
   s.xp = sv.xp;
   syncProgression(s);
   s.player.hp = Math.min(s.player.maxHp, Math.max(1, sv.player.hp));
+  s.player.wounds = (sv.player.wounds ?? []).map((w) => ({ ...w }));
+  if (s.player.wounds.length === 0 && sv.vitals.bleeding > 0) {
+    s.player.wounds.push({ zone: 1, sev: Math.min(3, Math.round(sv.vitals.bleeding)), tourniquet: 0 });
+  }
+  s.player.blood = (s.player.hp / s.player.maxHp) * s.player.maxHp * 55;
   s.kills = sv.kills;
   s.dead = false;
   s.vitals.food = sv.vitals.food;
@@ -475,13 +519,25 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
   s.gathered = {};
   for (const [i, t] of sv.gathered) s.gathered[i] = t;
   s.vehicle = sv.vehicle
-    ? { x: sv.vehicle.x, y: sv.vehicle.y, angle: sv.vehicle.angle, speed: sv.vehicle.speed, fuel: sv.vehicle.fuel, hp: sv.vehicle.hp }
+    ? { x: sv.vehicle.x, y: sv.vehicle.y, angle: sv.vehicle.angle, speed: sv.vehicle.speed, fuel: sv.vehicle.fuel, hp: sv.vehicle.hp, armor: Math.max(0, Math.min(3, sv.vehicle.armor ?? 0)) }
     : null;
   s.driving = sv.vehicle !== null && sv.driving === true;
   s.dog = sv.dog
     ? { x: sv.dog.x, y: sv.dog.y, hp: sv.dog.hp, recruited: sv.dog.recruited, down: sv.dog.down, cool: 0, anim: 0 }
     : null;
   s.questStage = sv.questStage;
+  s.reputation = sv.reputation ?? 0;
+  const recruited = new Set(sv.recruited ?? []);
+  for (const v of s.villagers) {
+    v.recruited = recruited.has(v.id);
+    if (v.recruited) {
+      v.x = s.player.x + 20;
+      v.y = s.player.y + 6;
+      v.hp = 90;
+    }
+  }
+  s.proficiency = {};
+  for (const [id, xp] of sv.proficiency ?? []) s.proficiency[id] = xp;
   s.banditSpawned = {};
   for (const i of sv.banditSpawned) s.banditSpawned[i] = true;
   const safe = walkableNear(w, s.player.x, s.player.y);

@@ -140,10 +140,10 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   }
 
   function drawShadow(ctx: Ctx, x: number, y: number, rx: number): void {
-    const w = rx * 2.5;
-    const h = rx * 1.5;
-    ctx.globalAlpha = 0.55;
-    ctx.drawImage(art.shadow.canvas, x - w / 2, y - h / 2, w, h);
+    const w = rx * 2.9;
+    const h = rx * 1.7;
+    ctx.globalAlpha = 0.5;
+    ctx.drawImage(art.shadow.canvas, x + rx * 0.55 - w / 2, y - 1 + rx * 0.28 - h / 2, w, h);
     ctx.globalAlpha = 1;
   }
 
@@ -228,6 +228,28 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     ctx.roundRect(-5, -13, 10, 3, 1);
     ctx.fill();
 
+    if (v.armor > 0) {
+      ctx.fillStyle = "#565c60";
+      ctx.strokeStyle = "#2f3437";
+      ctx.lineWidth = 1;
+      for (let i = 0; i < v.armor; i++) {
+        const px = -17 + i * 12;
+        ctx.beginPath();
+        ctx.roundRect(px, 6.6, 10, 4.6, 1.2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#3d4246";
+      for (let i = 0; i < 4; i++) {
+        const sx = -20 + i * 5;
+        ctx.beginPath();
+        ctx.moveTo(sx, -10);
+        ctx.lineTo(sx + 2.4, -15);
+        ctx.lineTo(sx + 3.4, -10);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
     if (v.hp < 60) {
       ctx.fillStyle = "rgba(26,21,17,0.55)";
       ctx.beginPath();
@@ -437,14 +459,10 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       return;
     }
     drawShadow(ctx, ox, oy, 5.5);
-    const frames = z.kind === "runner" || z.kind === "bandit" ? art.runner : art.zombie;
+    const frames = z.kind === "bandit" ? art.bandit : z.kind === "runner" ? art.runner : art.zombie;
     const dir = frames[z.dir] as Sprite[];
     const frame = dir[Math.floor(z.anim) % dir.length] as Sprite;
-    blit(ctx, frame, ox - 9, oy - 22);
-    if (z.kind === "bandit") {
-      ctx.fillStyle = "#b8433a";
-      ctx.fillRect(ox - 4, oy - 20, 9, 3);
-    }
+    if (frame) blit(ctx, frame, ox - frame.w / 2, oy - frame.h + 2);
 
     if (z.flash > 0) {
       ctx.fillStyle = `rgba(255,240,228,${Math.min(0.65, z.flash * 4).toFixed(3)})`;
@@ -456,7 +474,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     if (z.hp < z.maxHp) {
       const w = 13;
       const x = ox - w / 2;
-      const y = oy - 29;
+      const y = oy - 37;
       ctx.fillStyle = "rgba(12,14,12,0.7)";
       ctx.fillRect(x - 0.5, y - 0.5, w + 1, 3.4);
       ctx.fillStyle = z.kind === "walker" ? "#c04b3f" : "#d0584a";
@@ -467,10 +485,10 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const k = 0.55 + Math.sin(elapsed * 22) * 0.3;
       ctx.fillStyle = `rgba(255,92,70,${k.toFixed(3)})`;
       ctx.beginPath();
-      ctx.moveTo(ox, oy - 36);
-      ctx.lineTo(ox + 3, oy - 31);
-      ctx.lineTo(ox, oy - 26);
-      ctx.lineTo(ox - 3, oy - 31);
+      ctx.moveTo(ox, oy - 44);
+      ctx.lineTo(ox + 3, oy - 39);
+      ctx.lineTo(ox, oy - 34);
+      ctx.lineTo(ox - 3, oy - 39);
       ctx.closePath();
       ctx.fill();
     }
@@ -538,6 +556,35 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
             ctx.fillRect(px, py, TILE, TILE);
           }
         }
+      }
+    }
+
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const dv = hash2(tx, ty, world.seed + 731);
+        if (dv > 0.3) continue;
+        const t = tileAt(world, tx, ty);
+        if (t === G.Water || t === G.Deep || t === G.Wall) continue;
+        const di = Math.floor(hash2(tx, ty, world.seed + 97) * art.decals.length);
+        const d = art.decals[Math.min(art.decals.length - 1, di)];
+        if (d) blit(ctx, d, tx * TILE - cx + Math.floor(hash2(tx, ty, 5) * 5), ty * TILE - cy + Math.floor(hash2(tx, ty, 9) * 5));
+      }
+    }
+
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const t = tileAt(world, tx, ty);
+        if (t !== G.Water && t !== G.Deep) continue;
+        const wob = Math.sin(elapsed * 1.3 + tx * 0.7 + ty * 0.4);
+        if (wob < 0.2) continue;
+        ctx.strokeStyle = `rgba(196,226,232,${(0.06 + wob * 0.07).toFixed(3)})`;
+        ctx.lineWidth = 0.9;
+        const px0 = tx * TILE - cx + 3 + wob * 3;
+        const py0 = ty * TILE - cy + 6 + Math.sin(elapsed + tx) * 1.2;
+        ctx.beginPath();
+        ctx.moveTo(px0, py0);
+        ctx.lineTo(px0 + 6 + wob * 4, py0);
+        ctx.stroke();
       }
     }
 
@@ -615,8 +662,10 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       }
       drawShadow(ctx, playerX, playerY - 1, 6);
       const frameIdx = state.player.moving || state.player.attackT > 0 ? Math.floor(state.player.anim) % 4 : 0;
-      const frame = (art.player[state.player.dir] as Sprite[])[frameIdx];
-      blit(ctx, frame, playerX - 8, playerY - 21);
+      const held = state.weapons[state.slot];
+      const look = !held ? "none" : held.id === "pistol" || held.id === "smg" ? "pistol" : "long";
+      const frame = (art.playerArmed[look][state.player.dir] as Sprite[])[frameIdx];
+      if (frame) blit(ctx, frame, playerX - frame.w / 2, playerY - frame.h + 2);
       drawSwing(ctx, state, playerX, playerY);
     };
 
@@ -736,6 +785,40 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       }
     }
 
+    for (const v of state.villagers) {
+      const vx = Math.round(v.x) - cx;
+      const vy = Math.round(v.y) - cy;
+      if (vx < -50 || vx > VW + 50 || vy < -60 || vy > VH + 60) continue;
+      drawShadow(ctx, vx, vy, 5.4);
+      const frames = (art.playerArmed.none[v.dir] as Sprite[]) ?? art.player;
+      const frame = frames[Math.floor(v.anim) % frames.length] as Sprite;
+      if (frame) blit(ctx, frame, vx - frame.w / 2, vy - frame.h + 2);
+      ctx.fillStyle = v.recruited ? "#f0c463" : "#6f9a72";
+      ctx.fillRect(vx - 6, vy - 15, 4.5, 2.2);
+      if (v.recruited) {
+        ctx.strokeStyle = "rgba(240,196,99,0.5)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(vx, vy, 9, 3.4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      const dvx = v.x - state.player.x;
+      const dvy = v.y - state.player.y;
+      if (dvx * dvx + dvy * dvy < 96 * 96) {
+        ctx.font = "600 8.5px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const label = v.name;
+        const w = ctx.measureText(label).width + 8;
+        ctx.fillStyle = "rgba(13,17,16,0.66)";
+        ctx.beginPath();
+        ctx.roundRect(vx - w / 2, vy - frame.h - 8, w, 11, 3);
+        ctx.fill();
+        ctx.fillStyle = v.recruited ? "#f0c463" : "#d8e4d4";
+        ctx.fillText(label, vx, vy - frame.h - 2.5);
+      }
+    }
+
     if (state.aimActive && state.weapons[state.slot]) {
       const ax = state.aimX - cx;
       const ay = state.aimY - cy;
@@ -791,6 +874,30 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.fillRect(0, 0, VW, VH);
     }
 
+    const season = (state.day - 1) % 4;
+    if (season === 3) {
+      ctx.fillStyle = "rgba(206,222,238,0.1)";
+      ctx.fillRect(0, 0, VW, VH);
+      ctx.fillStyle = "rgba(240,248,255,0.75)";
+      for (let i = 0; i < 90; i++) {
+        const sx = (i * 131 + Math.floor(elapsed * 22) * (1 + (i % 3))) % (VW + 20) - 10;
+        const sy = (i * 71 + Math.floor(elapsed * 42) + Math.sin(elapsed + i) * 6) % (VH + 20) - 10;
+        ctx.fillRect(sx, sy, 1.2, 1.6);
+      }
+    } else if (season === 1) {
+      ctx.fillStyle = "rgba(255,196,110,0.055)";
+      ctx.fillRect(0, 0, VW, VH);
+    } else if (season === 2) {
+      ctx.fillStyle = "rgba(214,142,64,0.055)";
+      ctx.fillRect(0, 0, VW, VH);
+      ctx.fillStyle = "rgba(190,120,52,0.5)";
+      for (let i = 0; i < 26; i++) {
+        const sx = (i * 157 + Math.floor(elapsed * 16)) % (VW + 30) - 15;
+        const sy = (i * 89 + Math.floor(elapsed * 26) + Math.sin(elapsed * 1.7 + i) * 10) % (VH + 20) - 10;
+        ctx.fillRect(sx, sy, 2.2, 1.2);
+      }
+    }
+
     const tint = timeTint(state.clock);
     if (tint) {
       ctx.fillStyle = tint;
@@ -840,6 +947,13 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       lc.globalCompositeOperation = "source-over";
       ctx.drawImage(light.canvas, 0, 0, VW, VH);
     }
+
+    const grade = ctx.createLinearGradient(0, 0, 0, VH);
+    grade.addColorStop(0, "rgba(66,92,120,0.075)");
+    grade.addColorStop(0.45, "rgba(0,0,0,0)");
+    grade.addColorStop(1, "rgba(86,64,36,0.075)");
+    ctx.fillStyle = grade;
+    ctx.fillRect(0, 0, VW, VH);
 
     if (!vignette) {
       const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.4, VW / 2, VH / 2, VH * 0.98);
@@ -1176,8 +1290,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     const py = Math.round(state.camper.y);
     drawShadow(ctx, px, py - 1, 6);
     const frameIdx = state.player.moving ? Math.floor(state.player.anim) % 4 : 0;
-    const frame = (art.player[state.player.dir] as Sprite[])[frameIdx];
-    blit(ctx, frame, px - 8, py - 21);
+    const frame = (art.playerArmed.none[state.player.dir] as Sprite[])[frameIdx];
+    if (frame) blit(ctx, frame, px - frame.w / 2, py - frame.h + 2);
     ctx.restore();
   }
 

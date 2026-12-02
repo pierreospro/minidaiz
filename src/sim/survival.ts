@@ -8,6 +8,111 @@ export const FOOD_MAX = 100;
 export const WATER_MAX = 100;
 export const WARMTH_MAX = 100;
 export const STAMINA_MAX = 100;
+export const BLOOD_MAX = 5500;
+export const BLOOD_UNITS = BLOOD_MAX / 100;
+
+export const WOUND_ZONES = ["Head", "Torso", "Left arm", "Right arm", "Left leg", "Right leg"];
+export const LIMB_ZONES = [2, 3, 4, 5];
+
+export interface Wound {
+  zone: number;
+  sev: number;
+  tourniquet: number;
+}
+
+export function bloodMax(s: GameState): number {
+  return s.player.maxHp * BLOOD_UNITS;
+}
+
+export function syncBlood(s: GameState): void {
+  s.player.blood = Math.max(0, Math.min(1, s.player.hp / s.player.maxHp)) * bloodMax(s);
+}
+
+export function bloodLitres(s: GameState): string {
+  return (s.player.blood / 1000).toFixed(1);
+}
+
+export function healPlayer(s: GameState, hp: number): void {
+  if (hp <= 0) return;
+  s.player.hp = Math.min(s.player.maxHp, s.player.hp + hp);
+  syncBlood(s);
+}
+
+export function legWoundPenalty(s: GameState): number {
+  let sev = 0;
+  for (const w of s.player.wounds) if (w.zone === 4 || w.zone === 5) sev += w.sev;
+  return Math.min(0.42, sev * 0.11);
+}
+
+export function armWoundPenalty(s: GameState): number {
+  let sev = 0;
+  for (const w of s.player.wounds) if (w.zone === 2 || w.zone === 3) sev += w.sev;
+  return Math.min(0.3, sev * 0.08);
+}
+
+export function headWounded(s: GameState): boolean {
+  return s.player.wounds.some((w) => w.zone === 0 && w.sev > 0);
+}
+
+export function syncWounds(s: GameState): void {
+  let total = 0;
+  for (const w of s.player.wounds) {
+    if (w.tourniquet > 0) continue;
+    total += w.sev;
+  }
+  s.vitals.bleeding = Math.max(0, Math.min(3, total));
+}
+
+export function addWound(s: GameState, zone: number, sev = 1): void {
+  const existing = s.player.wounds.find((w) => w.zone === zone);
+  if (existing) existing.sev = Math.min(3, existing.sev + sev);
+  else s.player.wounds.push({ zone, sev: Math.min(3, sev), tourniquet: 0 });
+  while (s.player.wounds.length > 6) s.player.wounds.shift();
+  syncWounds(s);
+  if (sev > 0 && !s.player.wounds.some((w) => w.tourniquet > 0 && w.zone === zone)) {
+    s.notices.push(`Wounded: ${WOUND_ZONES[zone] ?? "body"}`);
+  }
+}
+
+export function stopBleeding(s: GameState): void {
+  for (const w of s.player.wounds) {
+    w.sev = 0;
+    w.tourniquet = 0;
+  }
+  s.player.wounds = s.player.wounds.filter((w) => w.sev > 0);
+  s.vitals.bleeding = 0;
+}
+
+function worstWound(s: GameState): Wound | null {
+  let best: Wound | null = null;
+  for (const w of s.player.wounds) {
+    if (w.tourniquet > 0) continue;
+    if (!best || w.sev > best.sev) best = w;
+  }
+  return best;
+}
+
+export function applyTourniquet(s: GameState, zone?: number): boolean {
+  if (s.dead) return false;
+  if ((s.inventory.tourniquet ?? 0) <= 0) {
+    s.notices.push("No tourniquet");
+    return false;
+  }
+  const target = zone === undefined ? worstWound(s) : s.player.wounds.find((w) => w.zone === zone && w.tourniquet === 0) ?? null;
+  if (!target || target.sev <= 0) {
+    s.notices.push("No bleeding wound to strap");
+    return false;
+  }
+  if (!LIMB_ZONES.includes(target.zone)) {
+    s.notices.push("Tourniquets only work on arms and legs");
+    return false;
+  }
+  take(s, "tourniquet");
+  target.tourniquet = 0.01;
+  syncWounds(s);
+  s.notices.push(`Tourniquet on ${WOUND_ZONES[target.zone]}`);
+  return true;
+}
 
 export interface Vitals {
   food: number;
@@ -36,13 +141,27 @@ export function nightNow(clock: number): number {
   return (1 - Math.cos(((h - 13) / 24) * Math.PI * 2)) / 2;
 }
 
+export const SEASONS = ["Spring", "Summer", "Autumn", "Winter"] as const;
+export type Season = (typeof SEASONS)[number];
+
+export function seasonIndex(day: number): number {
+  return (((day - 1) % 4) + 4) % 4;
+}
+
+export function seasonName(day: number): Season {
+  return SEASONS[seasonIndex(day)] as Season;
+}
+
 export function weatherAt(seed: number, day: number): "clear" | "rain" | "fog" {
   let h = Math.imul(seed ^ 0x9e3779b9, 2654435761);
   h = Math.imul(h ^ (day * 374761393), 668265263);
   h = h ^ (h >>> 13);
   const r = (h >>> 0) / 4294967296;
-  if (r < 0.22) return "rain";
-  if (r < 0.36) return "fog";
+  const season = seasonIndex(day);
+  const rain = season === 2 ? 0.34 : season === 3 ? 0.14 : 0.22;
+  const fog = season === 3 ? 0.16 : 0.14;
+  if (r < rain) return "rain";
+  if (r < rain + fog) return "fog";
   return "clear";
 }
 
@@ -65,6 +184,7 @@ export function fireNear(s: GameState, w: World, radius = 92): boolean {
 export function applyDamage(s: GameState, amount: number, cause: string): void {
   if (s.dead || amount <= 0) return;
   s.player.hp = Math.max(0, s.player.hp - amount);
+  syncBlood(s);
   if (s.player.hp <= 0) {
     s.dead = true;
     s.deathCause = cause;
@@ -110,12 +230,16 @@ export function updateVitals(s: GameState, w: World, dt: number): void {
   const weather = weatherAt(s.seed, s.day);
 
   const ration = drainMul(levelForXp(s.xp));
-  v.food = Math.max(0, v.food - 4.2 * hours * ration);
-  v.water = Math.max(0, v.water - 6.4 * hours * ration);
+  const season = seasonIndex(s.day);
+  const foodMul = season === 3 ? 1.22 : season === 2 ? 1.08 : 1;
+  const waterMul = season === 1 ? 1.24 : season === 3 ? 0.86 : 1;
+  const coldMul = season === 3 ? 1.55 : season === 2 ? 1.18 : season === 1 ? 0.78 : 1;
+  v.food = Math.max(0, v.food - 4.2 * hours * ration * foodMul);
+  v.water = Math.max(0, v.water - 6.4 * hours * ration * waterMul);
 
   const warming = fireNear(s, w) ? 34 : 0;
   const insulation = warmthOf(s.equipment);
-  const drain = (1.4 + night * 5.2 + (weather === "rain" ? 4.5 : 0)) * (1 - insulation * 0.8) - warming;
+  const drain = ((1.4 + night * 5.2 + (weather === "rain" ? 4.5 : 0)) * coldMul * (1 - insulation * 0.8)) - warming;
   v.warmth = Math.max(0, Math.min(WARMTH_MAX, v.warmth - drain * hours));
 
   const sprinting = s.player.speed > 60;
@@ -127,9 +251,24 @@ export function updateVitals(s: GameState, w: World, dt: number): void {
     v.stamina = Math.min(STAMINA_MAX, v.stamina + regen * dt);
   }
 
-  if (v.bleeding > 0) {
-    applyDamage(s, v.bleeding * 0.22 * dt, "Blood loss");
+  let bleedSeverity = 0;
+  let tourniquetPenalty = 0;
+  for (const wound of s.player.wounds) {
+    if (wound.sev <= 0) continue;
+    if (wound.tourniquet > 0) {
+      wound.tourniquet += dt;
+      if (wound.tourniquet > 220) tourniquetPenalty += 1;
+      continue;
+    }
+    bleedSeverity += wound.sev;
+  }
+  if (bleedSeverity !== v.bleeding) v.bleeding = Math.min(3, bleedSeverity);
+  if (bleedSeverity > 0) {
+    applyDamage(s, Math.min(3, bleedSeverity) * 0.22 * dt, "Blood loss");
     if (s.ticks % 45 === 0) s.bloodDrops = Math.min(3, s.bloodDrops + 1);
+  }
+  if (tourniquetPenalty > 0) {
+    applyDamage(s, tourniquetPenalty * 0.06 * dt, "A tourniquet was left on too long");
   }
   if (v.infection > 55) {
     applyDamage(s, ((v.infection - 55) / 45) * 0.055 * dt, "Infection");
@@ -192,7 +331,7 @@ export function useFood(s: GameState, id?: string): boolean {
   const [food, hp] = FOOD_VALUE[pick] as [number, number];
   if (!take(s, pick)) return false;
   s.vitals.food = Math.min(FOOD_MAX, s.vitals.food + food);
-  if (hp > 0) s.player.hp = Math.min(s.player.maxHp, s.player.hp + hp);
+  if (hp > 0) healPlayer(s, hp);
   s.notices.push(`Ate ${itemName(pick)}`);
   return true;
 }
@@ -251,10 +390,15 @@ export function bandage(s: GameState): boolean {
     return false;
   }
   take(s, "bandage");
-  s.vitals.bleeding = 0;
-  const heal = 20;
-  s.player.hp = Math.min(s.player.maxHp, s.player.hp + heal);
-  s.notices.push("Bandaged, bleeding stopped");
+  const worst = worstWound(s);
+  if (worst) {
+    worst.sev = Math.max(0, worst.sev - 1);
+    syncWounds(s);
+  } else {
+    s.vitals.bleeding = 0;
+  }
+  healPlayer(s, 20);
+  s.notices.push("Bandaged the worst wound");
   return true;
 }
 
@@ -280,7 +424,7 @@ export function useMed(s: GameState, id: string): boolean {
   if (!take(s, id)) return false;
   switch (id) {
     case "painkillers":
-      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 16);
+      healPlayer(s, 16);
       s.vitals.infection = Math.max(0, s.vitals.infection - 4);
       s.notices.push("Painkillers dull the ache");
       return true;
@@ -290,37 +434,39 @@ export function useMed(s: GameState, id: string): boolean {
       s.notices.push("Vitamins taken");
       return true;
     case "antiseptic":
-      s.vitals.bleeding = 0;
+      stopBleeding(s);
       s.vitals.infection = Math.max(0, s.vitals.infection - 8);
       s.notices.push("Antiseptic cleaned the wound");
       return true;
     case "morphine":
-      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 40);
-      s.vitals.bleeding = Math.max(0, s.vitals.bleeding - 1);
+      healPlayer(s, 40);
+      const mw = worstWound(s);
+      if (mw) mw.sev = Math.max(0, mw.sev - 1);
+      syncWounds(s);
       s.notices.push("Morphine eases the pain");
       return true;
     case "adrenaline":
-      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 30);
+      healPlayer(s, 30);
       s.vitals.stamina = STAMINA_MAX;
       s.notices.push("Adrenaline surges");
       return true;
     case "bloodBag":
-      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 55);
+      healPlayer(s, 55);
       s.notices.push("Blood bag used");
       return true;
     case "medkit":
-      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 55);
-      s.vitals.bleeding = 0;
+      healPlayer(s, 55);
+      stopBleeding(s);
       s.notices.push("Medkit patched you up");
       return true;
     case "surgicalKit":
-      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 80);
-      s.vitals.bleeding = 0;
+      healPlayer(s, 80);
+      stopBleeding(s);
       s.vitals.infection = Math.max(0, s.vitals.infection - 25);
       s.notices.push("Surgical kit applied");
       return true;
     case "splint":
-      s.player.hp = Math.min(s.player.maxHp, s.player.hp + 20);
+      healPlayer(s, 20);
       s.notices.push("Splint applied");
       return true;
     default:
@@ -386,9 +532,9 @@ export function sleepUntilMorning(s: GameState, safe = false): boolean {
   s.vitals.water = Math.max(0, s.vitals.water - hours * 3.1);
   s.vitals.warmth = Math.max(0, s.vitals.warmth - hours * 2.2);
   s.vitals.stamina = STAMINA_MAX;
-  s.player.hp = Math.min(s.player.maxHp, s.player.hp + 22);
+  healPlayer(s, 22);
   if (s.vitals.food > 0 && s.vitals.water > 0) {
-    s.player.hp = Math.min(s.player.maxHp, s.player.hp + 8);
+    healPlayer(s, 8);
   }
   s.notices.push("You slept until morning");
   return true;
@@ -397,7 +543,11 @@ export function sleepUntilMorning(s: GameState, safe = false): boolean {
 export function vitalsSummary(s: GameState): string[] {
   const v = s.vitals;
   const out: string[] = [];
-  if (v.bleeding > 0) out.push(`Bleeding ${v.bleeding}`);
+  if (v.bleeding > 0) {
+    const worst = s.player.wounds.find((w) => w.tourniquet === 0 && w.sev > 0);
+    out.push(worst ? `Bleeding (${WOUND_ZONES[worst.zone] ?? "body"})` : `Bleeding ${v.bleeding}`);
+  }
+  if (s.player.wounds.some((w) => w.tourniquet > 0)) out.push("Tourniquet on");
   if (v.infection > 0) out.push(`Infection ${Math.round(v.infection)}%`);
   if (v.food < 25) out.push("Hungry");
   if (v.water < 25) out.push("Thirsty");

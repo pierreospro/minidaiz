@@ -371,6 +371,10 @@
       .cap-perk { font-size: 9px; color: rgba(236,226,216,0.5); margin-top: 4px; }
       .doll-bar i { display: block; height: 100%; background: #f0c463; }
       .doll-bar.over i { background: #c8554a; }
+      .doll-wounds { margin-top: 5px; padding: 5px 6px; border-radius: 7px; background: rgba(120,32,26,0.1); border: 1px solid rgba(200,85,74,0.24); }
+      .wound-title { font-size: 9px; color: rgba(240,170,158,0.85); margin-bottom: 3px; }
+      .wound-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 9.5px; color: rgba(236,226,216,0.78); padding: 1px 0; }
+      .wound-row .inv-mini { padding: 1px 5px; font-size: 8.5px; }
       .doll-actions { display: flex; gap: 4px; margin-left: auto; }
 
       @media (max-width: 560px) {
@@ -461,7 +465,7 @@
         </div>
 
         <div class="panel" id="vitals">
-          <div class="bar-row"><span class="k">HP</span><div class="bar"><i id="hpfill"></i></div><span id="hpnum">100</span></div>
+          <div class="bar-row"><span class="k">BLOOD</span><div class="bar"><i id="hpfill"></i></div><span id="hpnum">100</span></div>
           <div class="bar-row"><span class="k">FD</span><div class="bar"><i id="foodfill"></i></div></div>
           <div class="bar-row"><span class="k">WT</span><div class="bar"><i id="waterfill"></i></div></div>
           <div class="bar-row"><span class="k">HT</span><div class="bar"><i id="heatfill"></i></div></div>
@@ -644,7 +648,9 @@
               <ul>
                 <li>Food and water drain all day. Eat and drink before the bars run dry.</li>
                 <li>Warmth falls at night and in rain. Stand by a fire or sleep in the camper.</li>
+                <li>Damage is blood loss. Open the bag to read your blood volume, see which limb is wounded and strap a tourniquet on arms or legs.</li>
                 <li>Bandage bleeding early. Antibiotics cut infection before it spreads.</li>
+                <li>Seasons turn every day: winter burns warmth and food, summer burns water.</li>
                 <li>Open containers and bodies, then take what you need. Your bag has limited room.</li>
                 <li>Shots are loud and draw the infected. Melee is quiet but costs stamina.</li>
               </ul>
@@ -656,6 +662,7 @@
             <div class="help-sec">
               <h3>Base and travel</h3>
               <p>The camper at camp is your mobile base: drive it, sleep in it, cook, refill water and store loot. Towns hold shops, clinics, police stations and military posts with better gear.</p>
+              <p>Towns are not empty. Settlers walk between their homes and work. Put down raiders to earn their trust, then ask one to travel and fight with you. Weld scrap plates onto the camper to survive crashes and run-downs.</p>
             </div>
           </div>
           <button id="helpok" type="button">Got it</button>

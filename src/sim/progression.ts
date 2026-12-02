@@ -95,6 +95,7 @@ export function syncProgression(s: GameState): void {
   const max = 100 + maxHpBonus(level);
   if (s.player.maxHp !== max) s.player.maxHp = max;
   if (s.player.hp > max) s.player.hp = max;
+  s.player.blood = Math.min(max * 55, s.player.hp * 55);
 }
 
 export function gainXp(s: GameState, amount: number): void {
@@ -106,7 +107,10 @@ export function gainXp(s: GameState, amount: number): void {
   const oldMax = s.player.maxHp;
   syncProgression(s);
   const gainedHp = Math.max(0, s.player.maxHp - oldMax);
-  if (gainedHp > 0) s.player.hp = Math.min(s.player.maxHp, s.player.hp + gainedHp);
+  if (gainedHp > 0) {
+    s.player.hp = Math.min(s.player.maxHp, s.player.hp + gainedHp);
+    s.player.blood = Math.min(s.player.maxHp * 55, s.player.hp * 55);
+  }
   for (let level = before + 1; level <= after; level++) {
     const perk = perkFor(level);
     s.notices.push(perk ? `Level ${level}: ${perk.name} - ${perk.desc}` : `Level ${level}`);

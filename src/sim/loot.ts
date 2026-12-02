@@ -81,6 +81,7 @@ export const ITEMS: Record<string, ItemDef> = {
   medkit: I("medkit", "Medkit", "med", "med", 3, { size: 2 }),
   surgicalKit: I("surgicalKit", "Surgical Kit", "med", "med", 4, { size: 2 }),
   splint: I("splint", "Splint", "med", "med", 2),
+  tourniquet: I("tourniquet", "Tourniquet", "med", "med", 2),
 
   pistolAmmo: I("pistolAmmo", "9mm Rounds", "ammo", "ammo", 1),
   rifleAmmo: I("rifleAmmo", "5.56 Rounds", "ammo", "ammo", 2),
@@ -363,6 +364,7 @@ const TYPE_TABLES: Record<LootType, Roll[]> = {
   ],
   medical: [
     R("bandage", 4, 1, 3),
+    R("tourniquet", 2, 1, 1, 2),
     R("painkillers", 3, 1, 2),
     R("antiseptic", 2, 1, 2, 2),
     R("antibiotics", 2, 1, 1, 2),
@@ -372,6 +374,7 @@ const TYPE_TABLES: Record<LootType, Roll[]> = {
   ],
   pharmacy: [
     R("bandage", 4, 2, 3),
+    R("tourniquet", 2, 1, 1, 2),
     R("painkillers", 4, 1, 3),
     R("antibiotics", 3, 1, 2, 2),
     R("antiseptic", 3, 1, 2, 2),
@@ -382,6 +385,7 @@ const TYPE_TABLES: Record<LootType, Roll[]> = {
   ],
   hospital: [
     R("bandage", 4, 2, 4),
+    R("tourniquet", 2, 1, 2, 2),
     R("medkit", 3, 1, 2, 2),
     R("painkillers", 3, 1, 2),
     R("antibiotics", 3, 1, 2, 2),

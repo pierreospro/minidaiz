@@ -8,11 +8,12 @@ export interface Vehicle {
   speed: number;
   fuel: number;
   hp: number;
+  armor: number;
 }
 
 export function createVehicle(w: World): Vehicle {
   const spot = walkableNear(w, w.spawn.x + 72, w.spawn.y + 16);
-  return { x: spot.x, y: spot.y, angle: 0, speed: 0, fuel: 65, hp: 160 };
+  return { x: spot.x, y: spot.y, angle: 0, speed: 0, fuel: 65, hp: 160, armor: 0 };
 }
 
 export function nearestVehicle(s: GameState): Vehicle | null {
@@ -63,10 +64,45 @@ export function refuel(s: GameState): boolean {
   return true;
 }
 
+export const VEHICLE_ARMOR_MAX = 3;
+export const VEHICLE_ARMOR_COST = { scrap: 3, wood: 2 } as const;
+
+export function vehicleNear(s: GameState): boolean {
+  const v = s.vehicle;
+  if (!v) return false;
+  const dx = v.x - s.player.x;
+  const dy = v.y - s.player.y;
+  return dx * dx + dy * dy < 56 * 56;
+}
+
+export function upgradeVehicle(s: GameState): boolean {
+  const v = s.vehicle;
+  if (!v || !vehicleNear(s)) {
+    s.notices.push("Stand next to the camper");
+    return false;
+  }
+  if (v.armor >= VEHICLE_ARMOR_MAX) {
+    s.notices.push("Camper armour is maxed");
+    return false;
+  }
+  if ((s.inventory.scrap ?? 0) < VEHICLE_ARMOR_COST.scrap || (s.inventory.wood ?? 0) < VEHICLE_ARMOR_COST.wood) {
+    s.notices.push(`Need ${VEHICLE_ARMOR_COST.scrap} scrap and ${VEHICLE_ARMOR_COST.wood} wood`);
+    return false;
+  }
+  s.inventory.scrap = (s.inventory.scrap as number) - VEHICLE_ARMOR_COST.scrap;
+  if ((s.inventory.scrap as number) <= 0) delete s.inventory.scrap;
+  s.inventory.wood = (s.inventory.wood as number) - VEHICLE_ARMOR_COST.wood;
+  if ((s.inventory.wood as number) <= 0) delete s.inventory.wood;
+  v.armor += 1;
+  s.notices.push(`Camper armour ${v.armor}/${VEHICLE_ARMOR_MAX} welded on`);
+  return true;
+}
+
 function damageVehicle(s: GameState, amount: number): void {
   const v = s.vehicle;
   if (!v) return;
-  v.hp = Math.max(0, v.hp - amount);
+  const reduced = amount * (1 - Math.min(0.6, v.armor * 0.2));
+  v.hp = Math.max(0, v.hp - reduced);
   v.speed *= 0.2;
   if (v.hp <= 0) {
     s.driving = false;
@@ -123,8 +159,16 @@ export function updateVehicle(s: GameState, w: World, dt: number, up: boolean, d
     if (z.dead) continue;
     const dx = z.x - v.x;
     const dy = z.y - v.y;
+    const spike = v.armor > 0 && dx * dx + dy * dy < 30 * 30 && z.stagger <= 0;
+    if (spike) {
+      z.hp -= 5 + v.armor * 4;
+      z.stagger = 0.6;
+      z.aggro = 9;
+      v.speed *= 0.94;
+      continue;
+    }
     if (dx * dx + dy * dy < 24 * 24 && Math.abs(v.speed) > 26) {
-      z.hp -= Math.abs(v.speed) * 0.9;
+      z.hp -= Math.abs(v.speed) * (0.9 + v.armor * 0.12);
       z.stagger = 0.5;
       z.aggro = 9;
       if (z.hp <= 0) {

@@ -1,4 +1,5 @@
 import { mulberry32 } from "../engine/rng";
+import { buildPlayerFigures, buildZombieFigures, type WeaponLook } from "./figures";
 import { ITEMS, type ItemKind } from "../sim/loot";
 
 export const RENDER_SCALE = 2;
@@ -1789,8 +1790,11 @@ export interface Art {
   backpacks: Sprite[];
   lockers: Sprite[];
   player: Sprite[][];
+  playerArmed: Record<WeaponLook, Sprite[][]>;
   zombie: Sprite[][];
   runner: Sprite[][];
+  bandit: Sprite[][];
+  decals: Sprite[];
   corpse: Sprite;
   shadow: Sprite;
   edge: Sprite[][];
@@ -1813,8 +1817,89 @@ const TYPES = [
   "wallTile",
 ];
 
+
+function makeDecals(f: Factory): Sprite[] {
+  const out: Sprite[] = [];
+  for (let v = 0; v < 12; v++) {
+    out.push(
+      sprite(f, 16, 16, (ctx) => {
+        const rnd = mulberry32(9001 + v * 271);
+        const kind = v % 6;
+        if (kind === 0) {
+          for (let i = 0; i < 5; i++) {
+            const x = 3 + rnd() * 10;
+            const y = 5 + rnd() * 8;
+            ctx.strokeStyle = rnd() < 0.5 ? "rgba(58,80,44,0.38)" : "rgba(96,124,68,0.32)";
+            ctx.lineWidth = 0.7;
+            ctx.beginPath();
+            ctx.moveTo(x, y + 2.4);
+            ctx.quadraticCurveTo(x + 0.9, y + 0.8, x + 1.5, y);
+            ctx.stroke();
+          }
+        } else if (kind === 1) {
+          for (let i = 0; i < 4; i++) {
+            const x = 4 + rnd() * 9;
+            const y = 5 + rnd() * 8;
+            ctx.fillStyle = rnd() < 0.5 ? "rgba(96,92,84,0.42)" : "rgba(140,136,124,0.34)";
+            ctx.beginPath();
+            ctx.ellipse(x, y, 0.9 + rnd() * 0.8, 0.6 + rnd() * 0.5, rnd() * 3, 0, TAU);
+            ctx.fill();
+          }
+        } else if (kind === 2) {
+          for (let i = 0; i < 3; i++) {
+            const x = 3 + rnd() * 10;
+            const y = 4 + rnd() * 9;
+            ctx.fillStyle = rnd() < 0.4 ? "rgba(150,108,54,0.4)" : "rgba(110,78,40,0.36)";
+            ctx.beginPath();
+            ctx.ellipse(x, y, 1.5, 0.9, rnd() * 3, 0, TAU);
+            ctx.fill();
+          }
+        } else if (kind === 3) {
+          ctx.strokeStyle = "rgba(38,34,28,0.3)";
+          ctx.lineWidth = 0.65;
+          let x = 4 + rnd() * 4;
+          let y = 6 + rnd() * 3;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          for (let i = 0; i < 4; i++) {
+            x += 1.4 + rnd() * 1.6;
+            y += (rnd() - 0.5) * 2.6;
+            ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        } else if (kind === 4) {
+          ctx.strokeStyle = "rgba(74,58,38,0.4)";
+          ctx.lineWidth = 0.8;
+          const x = 4 + rnd() * 8;
+          const y = 6 + rnd() * 7;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.quadraticCurveTo(x + 2, y - 1.2, x + 4.2, y + 0.3);
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(74,58,38,0.28)";
+          ctx.beginPath();
+          ctx.moveTo(x + 2.2, y - 0.2);
+          ctx.lineTo(x + 3, y + 1.4);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = "rgba(24,26,22,0.22)";
+          ctx.beginPath();
+          ctx.ellipse(8, 9, 3.6, 2.6, 0.6, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = "rgba(32,34,30,0.2)";
+          ctx.beginPath();
+          ctx.ellipse(9.6, 8.2, 2.2, 1.7, 0.6, 0, TAU);
+          ctx.fill();
+        }
+      }),
+    );
+  }
+  return out;
+}
+
 export function buildArt(f: Factory): Art {
   const edge: Sprite[][] = TYPES.map((t) => [0, 1, 2, 3].map((side) => makeEdge(f, t, side)));
+  const playerArmed = buildPlayerFigures(f);
   return {
     ground: [
       makeGround(f, "grass", 1),
@@ -1848,9 +1933,12 @@ export function buildArt(f: Factory): Art {
     cars: [makeCar(f, 0), makeCar(f, 1)],
     backpacks: [makeBackpack(f, 0), makeBackpack(f, 1)],
     lockers: [makeLocker(f)],
-    player: buildPlayer(f),
-    zombie: buildZombie(f, false),
-    runner: buildZombie(f, true),
+    player: playerArmed.none,
+    playerArmed,
+    zombie: buildZombieFigures(f, "walker"),
+    runner: buildZombieFigures(f, "runner"),
+    bandit: buildZombieFigures(f, "bandit"),
+    decals: makeDecals(f),
     corpse: makeCorpse(f),
     shadow: makeShadow(f),
     edge,

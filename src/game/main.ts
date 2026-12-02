@@ -40,6 +40,11 @@ import {
   type ZombieKind,
 } from "../sim/combat";
 import {
+  LIMB_ZONES,
+  SEASONS,
+  WOUND_ZONES,
+  applyTourniquet,
+  bloodLitres,
   canSleep,
   cook,
   fireNear,
@@ -52,8 +57,19 @@ import {
   warmUp,
   weatherAt,
 } from "../sim/survival";
+import { profProgress } from "../sim/proficiency";
+import { RECRUIT_REP, nearestVillager, recruitVillager, reputationLine, talkTo } from "../sim/villagers";
 import { biomeName } from "../sim/biomes";
-import { enterVehicle, exitVehicle, nearestVehicle, refuel } from "../sim/vehicles";
+import {
+  VEHICLE_ARMOR_COST,
+  VEHICLE_ARMOR_MAX,
+  enterVehicle,
+  exitVehicle,
+  nearestVehicle,
+  refuel,
+  upgradeVehicle,
+  vehicleNear,
+} from "../sim/vehicles";
 import {
   QUEST_STEPS,
   TRADES,
@@ -378,7 +394,7 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   function refreshHud(): void {
     if (clockEl) clockEl.textContent = clockString(state.clock);
-    if (dayEl) dayEl.textContent = `day ${state.day}`;
+    if (dayEl) dayEl.textContent = `${SEASONS[(state.day - 1) % 4]} \u00b7 day ${state.day}`;
     if (biomeEl) {
       biomeEl.textContent = biomeName(
         biomeAt(world, Math.floor(state.player.x / TILE), Math.floor(state.player.y / TILE)),
@@ -408,7 +424,10 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (levelEl) levelEl.textContent = `Lv ${prog.level}`;
     if (xpFill) xpFill.style.width = `${(prog.pct * 100).toFixed(1)}%`;
     const weapon = activeWeapon(state);
-    if (wNameEl) wNameEl.textContent = weapon ? WEAPONS[weapon.id].name : "Unarmed";
+    if (wNameEl) {
+      const mk = weapon ? profProgress(state, weapon.id).level : 0;
+      wNameEl.textContent = weapon ? `${WEAPONS[weapon.id].name}${mk > 0 ? ` Mk ${mk}` : ""}` : "Unarmed";
+    }
     if (wAmmoEl) {
       wAmmoEl.textContent = weapon
         ? `${weapon.mag} / ${Math.max(0, magCapacity(weapon) - weapon.mag)} + ${ammoFor(state, weapon)}`
@@ -424,7 +443,9 @@ function start(ctx: CanvasRenderingContext2D): void {
       const v = state.vehicle;
       const near = nearestVehicle(state) ?? (state.driving ? v : null);
       vehEl.hidden = !near;
-      vehEl.textContent = near ? `Camper ${Math.round(near.hp)}hp \u00b7 fuel ${Math.round(near.fuel)}` : "";
+      vehEl.textContent = near
+        ? `Camper ${Math.round(near.hp)}hp \u00b7 fuel ${Math.round(near.fuel)} \u00b7 armour ${near.armor ?? 0}/${VEHICLE_ARMOR_MAX}`
+        : "";
     }
     if (buildOpen) refreshBuildList();
   }
@@ -581,7 +602,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   function itemAction(id: string): string | null {
     if (EATABLE.has(id)) return "Eat";
     if (DRINKABLE.has(id)) return "Drink";
-    if (id === "bandage" || id === "antibiotics" || APPLY_MED.has(id)) return "Use";
+    if (id === "bandage" || id === "antibiotics" || id === "tourniquet" || APPLY_MED.has(id)) return "Use";
     if (isWearable(id)) return "Wear";
     if (isMeleeItem(id)) return "Equip";
     return null;
@@ -613,6 +634,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     else if (DRINKABLE.has(id)) useWater(state, id);
     else if (id === "bandage") useBandage(state);
     else if (id === "antibiotics") takeAntibiotics(state);
+    else if (id === "tourniquet") applyTourniquet(state);
     else if (APPLY_MED.has(id)) useMed(state, id);
     else if (isWearable(id) || isMeleeItem(id)) {
       wearFromBag(id);
@@ -687,7 +709,9 @@ function start(ctx: CanvasRenderingContext2D): void {
     meta.className = "inv-meta";
     if (w) {
       const attachments = w.attachments.map((a) => ATTACHMENT_NAME[a]).join(", ") || "no attachments";
-      meta.textContent = `${w.mag}/${magCapacity(w)} mag - ${Math.round(w.condition)}% - ${attachments}`;
+      const prof = profProgress(state, w.id);
+      const mark = prof.level > 0 ? ` - Mk ${prof.level}` : "";
+      meta.textContent = `${w.mag}/${magCapacity(w)} mag - ${Math.round(w.condition)}%${mark} - ${attachments}`;
     } else {
       meta.textContent = `${slotName} - find a gun to fill it`;
     }
@@ -814,6 +838,35 @@ function start(ctx: CanvasRenderingContext2D): void {
     perkLine.textContent = next ? `Lv ${level} - next: ${next.name} (${next.desc})` : `Lv ${level} - all perks unlocked`;
     wrap.append(top, bar, perkLine);
     invDoll.appendChild(wrap);
+
+    const wounds = document.createElement("div");
+    wounds.className = "doll-wounds";
+    const head = document.createElement("div");
+    head.className = "wound-title";
+    const bleeding = state.player.wounds.filter((w) => w.sev > 0 && w.tourniquet === 0).length;
+    head.textContent = bleeding > 0 ? `Wounds - bleeding (${bloodLitres(state)} L blood)` : "No open wounds";
+    wounds.appendChild(head);
+    for (const w of state.player.wounds) {
+      if (w.sev <= 0) continue;
+      const row = document.createElement("div");
+      row.className = "wound-row";
+      const label = document.createElement("span");
+      const pips = "●".repeat(w.sev) + "○".repeat(3 - w.sev);
+      label.textContent = `${WOUND_ZONES[w.zone] ?? "Body"} ${pips}${w.tourniquet > 0 ? " - strapped" : ""}`;
+      row.appendChild(label);
+      if (w.tourniquet === 0 && LIMB_ZONES.includes(w.zone) && (state.inventory.tourniquet ?? 0) > 0) {
+        row.appendChild(
+          invAction("Strap", "inv-use", () => {
+            applyTourniquet(state, w.zone);
+            afterUse();
+            refreshInventory();
+            save();
+          }),
+        );
+      }
+      wounds.appendChild(row);
+    }
+    invDoll.appendChild(wounds);
   }
 
   function refreshInventory(): void {
@@ -822,7 +875,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     const prog = xpProgress(state.xp);
     const cap = capacityOf(state.equipment, carryBonus(prog.level));
     const used = carriedSize(state.inventory);
-    invSummary.textContent = `Lv ${prog.level} - ${Math.round(used)}/${cap} carried - ${Math.round(armorOf(state.equipment) * 100)}% armor - ${guns}/3 guns`;
+    invSummary.textContent = `Lv ${prog.level} - ${Math.round(used)}/${cap} carried - ${bloodLitres(state)} L blood - ${guns}/3 guns - ${reputationLine(state)} (${state.reputation})`;
     if (invCraft) {
       const cloth = state.inventory.cloth ?? 0;
       invCraft.disabled = !canCraft(state, "bandage");
@@ -851,6 +904,46 @@ function start(ctx: CanvasRenderingContext2D): void {
       { title: "Tools & materials", cats: ["tool", "material"] },
       { title: "Valuables", cats: ["rare"] },
     ];
+    if (state.vehicle && vehicleNear(state)) {
+      const v = state.vehicle;
+      const section = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "inv-section-title";
+      title.textContent = "Camper";
+      const grid = document.createElement("div");
+      grid.className = "inv-grid";
+      const card = document.createElement("div");
+      card.className = "inv-card";
+      const main = document.createElement("span");
+      main.className = "inv-main";
+      const name = document.createElement("span");
+      name.className = "inv-name";
+      name.textContent = `Armour ${v.armor}/${VEHICLE_ARMOR_MAX}`;
+      const meta = document.createElement("span");
+      meta.className = "inv-meta";
+      meta.textContent = `Hull ${Math.round(v.hp)} - fuel ${Math.round(v.fuel)} - ${VEHICLE_ARMOR_COST.scrap} scrap + ${VEHICLE_ARMOR_COST.wood} wood per plate`;
+      main.append(name, meta);
+      const actions = document.createElement("span");
+      actions.className = "inv-actions";
+      if (v.armor < VEHICLE_ARMOR_MAX) {
+        actions.appendChild(
+          invAction("Weld", "inv-use", () => {
+            if (upgradeVehicle(state)) {
+              afterUse();
+              refreshInventory();
+              save();
+            } else {
+              showToast("Need scrap and wood");
+            }
+          }),
+        );
+      }
+      card.append(iconNode("scrap", "material"), main, actions);
+      grid.appendChild(card);
+      section.append(title, grid);
+      invSupplies.appendChild(section);
+    }
+
     for (const group of groups) {
       const rows = items.filter((x) => group.cats.includes(itemCategory(x.id)));
       if (rows.length === 0) continue;
@@ -1393,6 +1486,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     | { kind: "vehicle"; label: string; verb: string }
     | { kind: "dog"; label: string; verb: string }
     | { kind: "trader"; label: string; verb: string }
+    | { kind: "villager"; id: number; label: string; verb: string }
     | { kind: "cook"; label: string; verb: string }
     | { kind: "sleep"; label: string; verb: string }
     | { kind: "gather"; idx: number; label: string; verb: string }
@@ -1508,6 +1602,16 @@ function start(ctx: CanvasRenderingContext2D): void {
     const tdx = tpos.x - state.player.x;
     const tdy = tpos.y - state.player.y;
     if (tdx * tdx + tdy * tdy < 46 * 46) return { kind: "trader", label: "Trade", verb: "Trade" };
+    const villager = nearestVillager(state);
+    if (villager) {
+      const canJoin = !villager.recruited && state.reputation >= RECRUIT_REP;
+      return {
+        kind: "villager",
+        id: villager.id,
+        label: canJoin ? `Ask ${villager.name} to join` : `Talk to ${villager.name}`,
+        verb: canJoin ? "Ask" : "Talk",
+      };
+    }
     const crop = nearestCrop(state);
     if (crop && crop.growth >= 1) return { kind: "harvest", label: "Harvest berries", verb: "Harvest" };
     if (fireNear(state, world, 52)) {
@@ -1558,6 +1662,15 @@ function start(ctx: CanvasRenderingContext2D): void {
     }
     if (target.kind === "trader") {
       toggleTrade(true);
+      return;
+    }
+    if (target.kind === "villager") {
+      const v = state.villagers.find((x) => x.id === target.id);
+      if (v) {
+        if (!v.recruited && state.reputation >= RECRUIT_REP) recruitVillager(state, v);
+        else talkTo(state, v);
+      }
+      afterUse();
       return;
     }
     if (target.kind === "gather") {

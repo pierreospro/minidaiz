@@ -1,7 +1,7 @@
 import { hash2 } from "../engine/rng";
 import { blockedAt, WORLD_PX, type World } from "./world";
 import type { LootStack } from "./loot";
-import { addBleeding, addInfection, applyDamage, bandage as patchWounds, spendStamina } from "./survival";
+import { addInfection, addWound, applyDamage, armWoundPenalty, bandage as patchWounds, spendStamina } from "./survival";
 import {
   WEAPONS,
   activeWeapon,
@@ -14,6 +14,7 @@ import {
 } from "./weapons";
 import { armorOf, meleeBonusOf } from "./equipment";
 import { armorBonus, gainXp, gunMul, levelForXp, meleeMul } from "./progression";
+import { gainProficiency, profDamageMul, profLevel, profSpreadMul } from "./proficiency";
 import type { Dir, GameState } from "./sim";
 
 export const PLAYER_MAX_HP = 100;
@@ -26,7 +27,7 @@ export const DAY_TARGET = 8;
 export const NIGHT_TARGET = 15;
 
 export type ZombieKind = "walker" | "runner" | "bandit";
-export type ZombieState = "wander" | "chase" | "wind";
+export type ZombieState = "wander" | "chase" | "wind" | "flee";
 
 export interface Zombie {
   id: number;
@@ -270,6 +271,10 @@ function applyHit(
     z.dead = true;
     z.corpse = CORPSE_LIFE;
     s.kills += 1;
+    if (z.kind === "bandit") {
+      s.reputation += 1;
+      if (s.reputation === 4) s.notices.push("The settlers have started to trust you");
+    }
     gainXp(s, z.kind === "bandit" ? 30 : z.kind === "runner" ? 18 : 12);
     z.loot = dropOnKill(s, z);
     s.notices.push(`Downed ${ZOMBIE_NAME[z.kind].toLowerCase()}${z.loot.length > 0 ? " - loot the body" : ""}`);
@@ -343,9 +348,10 @@ function gunshot(s: GameState, w: World): boolean {
     return false;
   }
   const angle = aimAngle(s);
-  const spread = weaponSpread(weapon, p.moving ? 1.7 : 1);
+  const prof = profLevel(s, weapon.id);
+  const spread = weaponSpread(weapon, p.moving ? 1.7 : 1) * (1 + armWoundPenalty(s) * 1.5) * profSpreadMul(prof);
   const range = weaponRange(weapon);
-  const dmg = weaponDamage(weapon) * gunMul(levelForXp(s.xp));
+  const dmg = weaponDamage(weapon) * gunMul(levelForXp(s.xp)) * profDamageMul(prof);
   const soft: Array<[number, number]> = [];
   for (const prop of w.soft) soft.push([prop.x, prop.y]);
   const softBlocked = (sx: number, sy: number): boolean => {
@@ -400,6 +406,7 @@ function gunshot(s: GameState, w: World): boolean {
     if (hit) {
       const falloff = 1 - 0.35 * (hitDist / range);
       applyHit(s, w, hit, dmg * falloff * (def.pellets > 1 ? 0.9 : 1), ca, sa, def.kick * 2.2, def.pellets > 1 ? 3 : 7);
+      gainProficiency(s, weapon.id, hit.dead ? 9 : 1);
     }
     s.tracers.push({ x0: ox, y0: oy, x1: endX, y1: endY, life: 0.07, max: 0.07 });
   }
@@ -427,7 +434,12 @@ export function damagePlayer(
   p.hurtT = 0.55;
   addParticles(s, (p.x + fromX) / 2, (p.y + fromY) / 2 - 8, 5, "blood", s.ticks ^ 0x2b);
   if (bite && !s.dead) {
-    if (hash2(s.ticks, Math.imul(fromX | 0, 7) ^ (fromY | 0), s.seed) < 0.22) addBleeding(s, 1);
+    const roll = hash2(s.ticks, Math.imul(fromX | 0, 7) ^ (fromY | 0), s.seed);
+    if (roll < 0.34) {
+      const pick = hash2(s.ticks, Math.imul(fromY | 0, 5), s.seed ^ 0x51);
+      const zone = pick < 0.1 ? 0 : pick < 0.44 ? 1 : pick < 0.62 ? 2 : pick < 0.78 ? 3 : pick < 0.89 ? 4 : 5;
+      addWound(s, zone, roll < 0.09 ? 2 : 1);
+    }
     addInfection(s, 4 + hash2(s.ticks, Math.imul(fromX | 0, 3), s.seed ^ 0x99) * 7);
   }
   return true;
@@ -501,6 +513,17 @@ function updateZombie(s: GameState, w: World, z: Zombie, dt: number): void {
   }
 
   if (z.aggro > 0 && !s.dead) {
+    if (z.kind === "bandit" && z.hp < z.maxHp * 0.3) {
+      if (z.state !== "flee") s.notices.push("A bandit is breaking off");
+      z.state = "flee";
+      z.anim += dt * 9;
+      const ok = moveBody(w, z, -dx, -dy, def.chase * 1.06, dt);
+      if (ok) {
+        if (Math.abs(dx) >= Math.abs(dy)) z.dir = dx >= 0 ? 3 : 2;
+        else z.dir = dy >= 0 ? 1 : 0;
+      }
+      return;
+    }
     if (z.state === "wind") {
       z.timer -= dt;
       z.anim += dt * 4;

@@ -61,9 +61,11 @@ import {
   useBandage,
 } from "../src/sim/combat";
 import { build, canAfford, gather, gatherableAt, updateStructures } from "../src/sim/base";
-import { enterVehicle, exitVehicle, nearestVehicle, refuel, updateVehicle } from "../src/sim/vehicles";
+import { enterVehicle, exitVehicle, nearestVehicle, refuel, updateVehicle, upgradeVehicle, vehicleNear } from "../src/sim/vehicles";
 import { acceptQuest, claimQuest, recruitDog, trade, updateDog } from "../src/sim/people";
+import { RECRUIT_REP, createVillagers, recruitVillager, reputationLine, talkTo, updateVillagers } from "../src/sim/villagers";
 import { MAX_LEVEL, carryBonus, gainXp, levelForXp, maxHpBonus, meleeMul, xpProgress } from "../src/sim/progression";
+import { gainProficiency, profDamageMul, profLevel } from "../src/sim/proficiency";
 import {
   WEAPONS,
   activeWeapon,
@@ -77,10 +79,16 @@ import {
 import {
   addBleeding,
   addInfection,
+  SEASONS,
+  addWound,
+  applyTourniquet,
   bandage,
+  bloodLitres,
+  updateVitals,
   canSleep,
   cook,
   fireNear,
+  seasonName,
   sleepUntilMorning,
   takeAntibiotics,
   useFood,
@@ -455,7 +463,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(11);
+    expect(sv!.v).toBe(12);
     expect(sv!.vitals.food).toBe(100);
     expect(sv!.inventory).toEqual([]);
     expect(sv!.looted).toEqual([]);
@@ -479,7 +487,7 @@ describe("saves", () => {
     });
     const sv = parseSave(raw);
     expect(sv).not.toBeNull();
-    expect(sv!.v).toBe(11);
+    expect(sv!.v).toBe(12);
     expect(sv!.player.hp).toBe(PLAYER_MAX_HP);
     expect(sv!.kills).toBe(0);
     expect(sv!.inventory).toEqual([["scrap", 2]]);
@@ -694,6 +702,7 @@ describe("infected and combat", () => {
     s.vitals.warmth = 23;
     s.vitals.stamina = 64;
     s.vitals.bleeding = 2;
+    s.player.wounds = [{ zone: 1, sev: 2, tourniquet: 0 }];
     s.vitals.infection = 37;
     const raw = serialize(s, w);
     const parsed = parseSave(raw);
@@ -1169,6 +1178,26 @@ describe("campervan", () => {
     expect(s.camper.y).toBeLessThanOrEqual(CAMPER.maxY);
   });
 
+  it("welds armour plates onto the camper and keeps them in the save", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    expect(s.vehicle).not.toBeNull();
+    s.player.x = s.vehicle!.x;
+    s.player.y = s.vehicle!.y + 10;
+    expect(vehicleNear(s)).toBe(true);
+    expect(upgradeVehicle(s)).toBe(false);
+    s.inventory.scrap = 9;
+    s.inventory.wood = 6;
+    expect(upgradeVehicle(s)).toBe(true);
+    expect(s.vehicle!.armor).toBe(1);
+    expect(s.inventory.scrap).toBe(6);
+    expect(s.inventory.wood).toBe(4);
+    const raw = serialize(s, w);
+    const s2 = createState(generateWorld(99));
+    restore(s2, generateWorld(99), parseSave(raw)!);
+    expect(s2.vehicle!.armor).toBe(1);
+  });
+
   it("keeps camper storage across a save", () => {
     const w = generateWorld(99);
     const s = createState(w);
@@ -1365,5 +1394,154 @@ describe("weapon care and variety", () => {
     expect(WEAPONS.carbine.damage).toBeGreaterThan(WEAPONS.pistol.damage);
     expect(ITEMS.smg!.category).toBe("gun");
     expect(ITEMS.carbine!.category).toBe("gun");
+  });
+});
+
+describe("wounds, blood and proficiency", () => {
+  it("starts with a full blood volume and reports it in litres", () => {
+    const w = generateWorld(20261130);
+    const s = createState(w);
+    expect(s.player.blood).toBe(5500);
+    expect(bloodLitres(s)).toBe("5.5");
+  });
+
+  it("a limb wound bleeds until a tourniquet stops it", () => {
+    const w = generateWorld(20261130);
+    const s = createState(w);
+    addWound(s, 4, 2);
+    expect(s.vitals.bleeding).toBe(2);
+    const before = s.player.hp;
+    for (let i = 0; i < 120; i++) updateVitals(s, w, SIM_DT);
+    expect(s.player.hp).toBeLessThan(before);
+    s.inventory.tourniquet = 1;
+    expect(applyTourniquet(s, 4)).toBe(true);
+    expect(s.vitals.bleeding).toBe(0);
+    const stable = s.player.hp;
+    for (let i = 0; i < 60; i++) updateVitals(s, w, SIM_DT);
+    expect(s.player.hp).toBeGreaterThanOrEqual(stable - 0.01);
+  });
+
+  it("a leg wound slows the player down", () => {
+    const w = generateWorld(20261130);
+    const a = createState(w);
+    const b = createState(w);
+    addWound(b, 4, 2);
+    addWound(b, 5, 2);
+    const inp: InputState = { ...emptyInput(), moveX: 1, moveY: 0 };
+    const ax = a.player.x;
+    const bx = b.player.x;
+    for (let i = 0; i < 30; i++) {
+      step(a, w, inp);
+      step(b, w, inp);
+    }
+    expect(a.player.x - ax).toBeGreaterThan(b.player.x - bx + 4);
+  });
+
+  it("weapon proficiency levels up, boosts damage and saves", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    gainProficiency(s, "pistol", 70);
+    expect(profLevel(s, "pistol")).toBe(2);
+    expect(profDamageMul(2)).toBeGreaterThan(1);
+    const raw = serialize(s, w);
+    const s2 = createState(generateWorld(99));
+    restore(s2, generateWorld(99), parseSave(raw)!);
+    expect(profLevel(s2, "pistol")).toBe(2);
+  });
+
+  it("a badly hurt bandit breaks off instead of fighting to the death", () => {
+    const w = generateWorld(20261130);
+    const s = createState(w);
+    const p = s.player;
+    const z = spawnZombie(s, w, p.x + 24, p.y, "bandit");
+    z.hp = z.maxHp * 0.2;
+    z.aggro = 4;
+    const start = z.x;
+    for (let i = 0; i < 20; i++) step(s, w, emptyInput());
+    expect(z.state).toBe("flee");
+    expect(z.x).toBeGreaterThan(start);
+    expect(s.player.hp).toBe(PLAYER_MAX_HP);
+  });
+});
+
+describe("seasons", () => {
+  it("cycles spring, summer, autumn and winter", () => {
+    expect(seasonName(1)).toBe("Spring");
+    expect(seasonName(2)).toBe("Summer");
+    expect(seasonName(3)).toBe("Autumn");
+    expect(seasonName(4)).toBe("Winter");
+    expect(seasonName(5)).toBe("Spring");
+    expect(SEASONS.length).toBe(4);
+  });
+
+  it("winter bites harder than summer", () => {
+    const w = generateWorld(20261130);
+    const cold = createState(w);
+    const warm = createState(w);
+    cold.day = 4;
+    warm.day = 2;
+    cold.player.x = w.spawn.x + 900;
+    warm.player.x = w.spawn.x + 900;
+    cold.clock = 12 * 60;
+    warm.clock = 12 * 60;
+    cold.vitals.warmth = 60;
+    warm.vitals.warmth = 60;
+    for (let i = 0; i < 3000; i++) {
+      updateVitals(cold, w, SIM_DT);
+      updateVitals(warm, w, SIM_DT);
+    }
+    expect(cold.vitals.warmth).toBeLessThan(warm.vitals.warmth - 1);
+  });
+});
+
+describe("villagers and reputation", () => {
+  it("places named settlers in every town, deterministically", () => {
+    const a = generateWorld(20261130);
+    const b = generateWorld(20261130);
+    const va = createVillagers(a);
+    const vb = createVillagers(b);
+    const towns = a.pois.filter((p) => p.kind === "town").length;
+    expect(towns).toBeGreaterThan(3);
+    expect(va.length).toBe(towns * 6);
+    expect(va.map((v) => v.name)).toEqual(vb.map((v) => v.name));
+    expect(va.map((v) => v.x)).toEqual(vb.map((v) => v.x));
+  });
+
+  it("refuses to join without reputation, then follows and fights", () => {
+    const w = generateWorld(20261130);
+    const s = createState(w);
+    s.player.x = s.villagers[0]!.x;
+    s.player.y = s.villagers[0]!.y + 10;
+    expect(recruitVillager(s, s.villagers[0]!)).toBe(false);
+    s.reputation = RECRUIT_REP;
+    expect(recruitVillager(s, s.villagers[0]!)).toBe(true);
+    expect(s.villagers[0]!.recruited).toBe(true);
+    expect(reputationLine(s)).toBe("Trusted");
+    const z = spawnZombie(s, w, s.player.x + 60, s.player.y, "walker");
+    z.hp = 30;
+    for (let i = 0; i < 60; i++) updateVillagers(s, w, SIM_DT);
+    expect(z.hp).toBeLessThan(30);
+  });
+
+  it("keeps reputation and the follower through a save", () => {
+    const w = generateWorld(20261130);
+    const s = createState(w);
+    s.reputation = 7;
+    s.villagers[2]!.recruited = true;
+    const raw = serialize(s, w);
+    const s2 = createState(generateWorld(20261130));
+    restore(s2, generateWorld(20261130), parseSave(raw)!);
+    expect(s2.reputation).toBe(7);
+    expect(s2.villagers.find((v) => v.id === 3)?.recruited).toBe(true);
+  });
+
+  it("talks with a rotating line", () => {
+    const w = generateWorld(20261130);
+    const s = createState(w);
+    const v = s.villagers[0]!;
+    const before = v.line;
+    talkTo(s, v);
+    expect(v.line).toBe(before + 1);
+    expect(s.notices[s.notices.length - 1]).toContain(v.name);
   });
 });

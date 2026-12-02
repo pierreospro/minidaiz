@@ -147,14 +147,14 @@ const built = shot();
 const buildDiff = diff(base, built);
 state.structures = [];
 
-state.vehicle = { x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 40, fuel: 70, hp: 110 };
+state.vehicle = { x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 40, fuel: 70, hp: 110, armor: 0 };
 state.driving = true;
 const truckShot = shot();
 const truckDiff = diff(base, truckShot);
 state.driving = false;
 state.vehicle = null;
 const noVehicle = shot();
-state.vehicle = { x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 0, fuel: 70, hp: 110 };
+state.vehicle = { x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 0, fuel: 70, hp: 110, armor: 0 };
 const parkedShot = shot();
 const parkedDiff = diff(noVehicle, parkedShot);
 state.vehicle = null;

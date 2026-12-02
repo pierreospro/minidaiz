@@ -95,7 +95,7 @@ if (api) {
   const rowsAfterTake = doc.querySelectorAll("#lootcontainer .loot-item").length;
   let savedInv = null;
   try {
-    const raw = window.localStorage.getItem("minidaiz.save.v11");
+    const raw = window.localStorage.getItem("minidaiz.save.v12");
     savedInv = raw ? JSON.parse(raw).inventory.length : null;
   } catch {
     savedInv = "blocked";
@@ -202,7 +202,7 @@ if (api) {
   const deathVisible = deathEl ? !deathEl.hidden : null;
   let saveCleared = null;
   try {
-    saveCleared = window.localStorage.getItem("minidaiz.save.v11") === null;
+    saveCleared = window.localStorage.getItem("minidaiz.save.v12") === null;
   } catch {
     saveCleared = "blocked";
   }
@@ -224,7 +224,7 @@ const seedAfter = doc.getElementById("seed")?.textContent ?? "";
 
 let saved = null;
 try {
-  const raw = window.localStorage.getItem("minidaiz.save.v11");
+  const raw = window.localStorage.getItem("minidaiz.save.v12");
   saved = raw ? JSON.parse(raw) : null;
 } catch {
   saved = "blocked";
@@ -239,7 +239,7 @@ if (api) {
   api.useWater();
   api.heal();
   await wait(250);
-  const raw = window.localStorage.getItem("minidaiz.save.v11");
+  const raw = window.localStorage.getItem("minidaiz.save.v12");
   const sv = raw ? JSON.parse(raw) : null;
   survival = {
     food: api.state.vitals.food,

@@ -2,6 +2,7 @@ import { blockedAt, WORLD_PX, type World } from "./world";
 import { updateStructures } from "./base";
 import { createVehicle, updateVehicle, type Vehicle } from "./vehicles";
 import { createDog, spawnBandits, updateDog, type Dog } from "./people";
+import { createVillagers, updateVillagers, type Villager } from "./villagers";
 import { itemName, type LootStack } from "./loot";
 import { PLAYER_MAX_HP, updateCombat, type Particle, type Zombie } from "./combat";
 import {
@@ -16,7 +17,7 @@ import {
   type WeaponInstance,
 } from "./weapons";
 
-import { createVitals, updateVitals, type Vitals } from "./survival";
+import { createVitals, legWoundPenalty, updateVitals, type Vitals, type Wound, BLOOD_MAX } from "./survival";
 import { capacityOf, carriedSize, createEquipment, itemSize, type Equipment } from "./equipment";
 import { carryBonus, gainXp, levelForXp, syncProgression } from "./progression";
 import { itemTier } from "./loot";
@@ -50,6 +51,8 @@ export interface Player {
   speed: number;
   hp: number;
   maxHp: number;
+  blood: number;
+  wounds: Wound[];
   attackCd: number;
   attackT: number;
   hurtT: number;
@@ -155,7 +158,10 @@ export interface GameState {
   vehicle: Vehicle | null;
   driving: boolean;
   dog: Dog | null;
+  villagers: Villager[];
+  reputation: number;
   questStage: number;
+  proficiency: Record<string, number>;
   banditSpawned: Record<number, boolean>;
   deathCause: string;
   equipment: Equipment;
@@ -199,6 +205,8 @@ export function createState(world: World): GameState {
       speed: 0,
       hp: PLAYER_MAX_HP,
       maxHp: PLAYER_MAX_HP,
+      blood: BLOOD_MAX,
+      wounds: [],
       attackCd: 0,
       attackT: 0,
       hurtT: 0,
@@ -230,7 +238,10 @@ export function createState(world: World): GameState {
     vehicle: createVehicle(world),
     driving: false,
     dog: createDog(world),
+    villagers: createVillagers(world),
+    reputation: 0,
     questStage: 0,
+    proficiency: {},
     banditSpawned: {},
     deathCause: "",
     equipment: createEquipment(),
@@ -270,7 +281,8 @@ export function step(s: GameState, w: World, inp: InputState): void {
   }
 
   const canSprint = inp.sprint && s.vitals.stamina > 2;
-  const speed = canSprint ? SPRINT : WALK;
+  const limb = 1 - legWoundPenalty(s);
+  const speed = (canSprint ? SPRINT : WALK) * limb;
   s.player.moving = moving;
   s.player.speed = moving ? speed * mag : 0;
   s.player.anim += moving ? SIM_DT * (inp.sprint ? 12 : 8) : SIM_DT * 2.4;
@@ -324,6 +336,7 @@ export function step(s: GameState, w: World, inp: InputState): void {
   updateCombat(s, w, SIM_DT, inp.attack, inp.melee);
   updateStructures(s, w, SIM_DT);
   updateDog(s, w, SIM_DT);
+  updateVillagers(s, w, SIM_DT);
   spawnBandits(s, w);
 }
 
