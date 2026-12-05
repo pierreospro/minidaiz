@@ -858,7 +858,7 @@ export function generateWorld(seed: number): World {
   const fires = props.filter((p) => p.kind === "fire");
   const soft = props.filter((p) => p.kind === "fire" || p.kind === "bush" || p.kind === "flower" || p.kind === "reed");
 
-  return {
+  const world: World = {
     seed,
     tiles,
     biome,
@@ -872,6 +872,57 @@ export function generateWorld(seed: number): World {
     buildings,
     spawn: { x: cx * TILE + TILE / 2, y: (cy + 2) * TILE + TILE - 1 },
   };
+
+  // You start in the largest town closest to the map centre, not in a field.
+  const towns = pois.filter((p) => p.kind === "town");
+  if (towns.length > 0) {
+    const home = towns
+      .slice()
+      .sort((a, b) => Math.hypot(a.x - world.spawn.x, a.y - world.spawn.y) - Math.hypot(b.x - world.spawn.x, b.y - world.spawn.y))[0]!;
+    world.spawn = walkableNear(world, home.x, home.y + TILE * 3);
+  }
+  return world;
+}
+
+/** True when the point sits inside a town's safe radius. */
+export function inTown(w: World, x: number, y: number, pad = 0): boolean {
+  for (const p of w.pois) {
+    if (p.kind !== "town") continue;
+    const r = p.r * TILE + pad;
+    if ((p.x - x) ** 2 + (p.y - y) ** 2 < r * r) return true;
+  }
+  return false;
+}
+
+/** The town whose boundary contains the point, or null. */
+export function townOf(w: World, x: number, y: number): Poi | null {
+  let best: Poi | null = null;
+  let bestD = Infinity;
+  for (const p of w.pois) {
+    if (p.kind !== "town") continue;
+    const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+    const r = p.r * TILE;
+    if (d < r * r && d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+/** The spawn town: the one you wake up in. */
+export function homeTown(w: World): Poi | null {
+  let best: Poi | null = null;
+  let bestD = Infinity;
+  for (const p of w.pois) {
+    if (p.kind !== "town") continue;
+    const d = (p.x - w.spawn.x) ** 2 + (p.y - w.spawn.y) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
 }
 
 export function blockedAt(w: World, x: number, y: number): boolean {

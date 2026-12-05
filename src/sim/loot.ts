@@ -83,9 +83,10 @@ export const ITEMS: Record<string, ItemDef> = {
   splint: I("splint", "Splint", "med", "med", 2),
   tourniquet: I("tourniquet", "Tourniquet", "med", "med", 2),
 
-  pistolAmmo: I("pistolAmmo", "9mm Rounds", "ammo", "ammo", 1),
-  rifleAmmo: I("rifleAmmo", "5.56 Rounds", "ammo", "ammo", 2),
-  shells: I("shells", "Shotgun Shells", "ammo", "ammo", 2),
+  // Ammo rides for free: you carry rounds, not bricks.
+  pistolAmmo: I("pistolAmmo", "9mm Rounds", "ammo", "ammo", 1, { size: 0 }),
+  rifleAmmo: I("rifleAmmo", "5.56 Rounds", "ammo", "ammo", 2, { size: 0 }),
+  shells: I("shells", "Shotgun Shells", "ammo", "ammo", 2, { size: 0 }),
 
   knife: I("knife", "Hunting Knife", "tool", "melee", 1, { melee: 10, size: 2 }),
   machete: I("machete", "Machete", "tool", "melee", 2, { melee: 18, size: 2 }),

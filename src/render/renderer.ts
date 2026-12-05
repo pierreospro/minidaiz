@@ -6,7 +6,7 @@ import { BIOME_INFO, biomeName } from "../sim/biomes";
 import { BUILDING_NAME, G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
 import { weatherAt } from "../sim/survival";
 import type { Vehicle } from "../sim/vehicles";
-import { traderPos } from "../sim/people";
+import { townTraders } from "../sim/people";
 
 // Screen -> world for the isometric camera (mirrors the projection used in render()).
 export function screenToWorld(
@@ -315,6 +315,142 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.fill();
     }
     ctx.restore();
+  }
+
+
+  function drawPickup(ctx: Ctx, v: Vehicle, x: number, y: number, driving: boolean): void {
+    drawShadow(ctx, x, y - 1, 19);
+    ctx.save();
+    ctx.translate(x, y - 6);
+    ctx.rotate(v.angle);
+
+    ctx.fillStyle = "#151716";
+    for (const wx of [-15, 13]) {
+      for (const wy of [-12, 9]) {
+        ctx.beginPath();
+        ctx.roundRect(wx - 4, wy, 9, 4, 2);
+        ctx.fill();
+      }
+    }
+
+    const body = ctx.createLinearGradient(0, -10, 0, 10);
+    body.addColorStop(0, "#8f5c3f");
+    body.addColorStop(0.55, "#7a4c33");
+    body.addColorStop(1, "#5e3a26");
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.roundRect(-23, -10, 46, 20, 4);
+    ctx.fill();
+
+    // bed walls and cargo floor
+    ctx.fillStyle = "#4a2d1e";
+    ctx.beginPath();
+    ctx.roundRect(-22, -8, 17, 16, 2);
+    ctx.fill();
+    ctx.fillStyle = "#6b452e";
+    for (let i = 0; i < 3; i++) ctx.fillRect(-21 + i * 6, -7, 1.4, 14);
+
+    // cab
+    ctx.fillStyle = "#2b3a3c";
+    ctx.beginPath();
+    ctx.roundRect(3, -8, 15, 16, 2);
+    ctx.fill();
+    ctx.fillStyle = "#5d8288";
+    ctx.beginPath();
+    ctx.roundRect(6, -7, 10, 5, 1);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(6, 2, 10, 5, 1);
+    ctx.fill();
+
+    ctx.fillStyle = "#efe9d2";
+    ctx.fillRect(20, -6, 2, 4);
+    ctx.fillRect(20, 2, 2, 4);
+
+    if (v.armor > 0) {
+      ctx.fillStyle = "#565c60";
+      for (let i = 0; i < v.armor; i++) ctx.fillRect(-21 + i * 11, 6.5, 10, 4.5);
+    }
+    if (v.hp < 60) {
+      ctx.fillStyle = "rgba(26,21,17,0.55)";
+      ctx.beginPath();
+      ctx.roundRect(8, -8, 9, 6, 2);
+      ctx.fill();
+    }
+    if (driving) {
+      ctx.fillStyle = "rgba(255,235,170,0.5)";
+      ctx.beginPath();
+      ctx.ellipse(23, 0, 7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawHatch(ctx: Ctx, v: Vehicle, x: number, y: number, driving: boolean): void {
+    drawShadow(ctx, x, y - 1, 16);
+    ctx.save();
+    ctx.translate(x, y - 5);
+    ctx.rotate(v.angle);
+
+    ctx.fillStyle = "#141615";
+    for (const wx of [-11, 10]) {
+      for (const wy of [-10, 7]) {
+        ctx.beginPath();
+        ctx.roundRect(wx - 3, wy, 8, 4, 2);
+        ctx.fill();
+      }
+    }
+
+    const body = ctx.createLinearGradient(0, -9, 0, 9);
+    body.addColorStop(0, "#c9d3d8");
+    body.addColorStop(0.5, "#a8b6bd");
+    body.addColorStop(1, "#84939a");
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.roundRect(-18, -9, 36, 18, 7);
+    ctx.fill();
+
+    ctx.fillStyle = "#2f4247";
+    ctx.beginPath();
+    ctx.roundRect(-9, -7.5, 16, 15, 3);
+    ctx.fill();
+    ctx.fillStyle = "#6f99a2";
+    ctx.beginPath();
+    ctx.roundRect(-7, -6.5, 12, 4.5, 1);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(-7, 2, 12, 4.5, 1);
+    ctx.fill();
+
+    ctx.fillStyle = "#d9dde0";
+    ctx.fillRect(-18, -4, 4, 8);
+    ctx.fillStyle = "#f4e6b4";
+    ctx.fillRect(16, -6, 2, 3.4);
+    ctx.fillRect(16, 2.6, 2, 3.4);
+
+    if (v.armor > 0) {
+      ctx.fillStyle = "#565c60";
+      for (let i = 0; i < v.armor; i++) ctx.fillRect(-14 + i * 9, 5.8, 8, 4);
+    }
+    if (v.hp < 60) {
+      ctx.fillStyle = "rgba(26,21,17,0.55)";
+      ctx.beginPath();
+      ctx.roundRect(-16, -8, 8, 5, 2);
+      ctx.fill();
+    }
+    if (driving) {
+      ctx.fillStyle = "rgba(255,235,170,0.5)";
+      ctx.beginPath();
+      ctx.ellipse(19, 0, 6, 3.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawVehicle(ctx: Ctx, v: Vehicle, x: number, y: number, driving: boolean): void {
+    if (v.kind === "pickup") drawPickup(ctx, v, x, y, driving);
+    else if (v.kind === "hatch") drawHatch(ctx, v, x, y, driving);
+    else drawCamper(ctx, v, x, y, driving);
   }
 
   function drawProp(ctx: Ctx, p: Prop, ox: number, oy: number, elapsed: number): void {
@@ -839,8 +975,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       if (ox < -60 || ox > VW + 60) continue;
       drawables.push({ y: st.y, k: st.x + st.y + (st.z ?? 0) * 6, st });
     }
-    if (state.vehicle && !state.driving) {
-      const v = state.vehicle;
+    for (const v of state.vehicles) {
+      if (state.driving && state.vehicle === v) continue;
       const oy = isoY(v.x, v.y);
       const ox = isoX(v.x, v.y);
       if (oy > -80 && oy < VH + 80 && ox > -80 && ox < VW + 80) drawables.push({ y: v.y, k: v.x + v.y, v });
@@ -858,7 +994,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       playerDrawn = true;
       if (state.driving && state.vehicle) {
         const v = state.vehicle;
-        drawCamper(ctx, v, isoX(v.x, v.y), isoY(v.x, v.y), true);
+        drawVehicle(ctx, v, isoX(v.x, v.y), isoY(v.x, v.y), true);
         return;
       }
       const py = playerY - pzLift;
@@ -910,7 +1046,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         const dy = drop.y - state.player.y;
         drawDrop(ctx, drop, ox, oy, elapsed, dx * dx + dy * dy <= 34 * 34);
       } else if (d.v) {
-        drawCamper(ctx, d.v, isoX(d.v.x, d.v.y), isoY(d.v.x, d.v.y), false);
+        drawVehicle(ctx, d.v, isoX(d.v.x, d.v.y), isoY(d.v.x, d.v.y), false);
       }
     }
     if (!playerDrawn) drawPlayer();
@@ -941,10 +1077,10 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.fill();
     }
 
-    const trader = traderPos(world);
-    const tpx = isoX(trader.x, trader.y);
-    const tpy = isoY(trader.x, trader.y);
-    if (tpx > -40 && tpx < VW + 40 && tpy > -40 && tpy < VH + 40) {
+    for (const trader of townTraders(world)) {
+      const tpx = isoX(trader.x, trader.y);
+      const tpy = isoY(trader.x, trader.y);
+      if (tpx < -40 || tpx > VW + 40 || tpy < -40 || tpy > VH + 40) continue;
       drawShadow(ctx, tpx, tpy, 5);
       ctx.fillStyle = "#4d4536";
       ctx.beginPath();
@@ -958,6 +1094,10 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.fillRect(tpx - 6, tpy - 24, 12, 3);
       ctx.fillStyle = "#8a7a58";
       ctx.fillRect(tpx - 9, tpy - 14, 4, 9);
+      ctx.fillStyle = "rgba(226,196,120,0.85)";
+      ctx.beginPath();
+      ctx.roundRect(tpx - 7, tpy - 34, 14, 5, 2);
+      ctx.fill();
     }
 
     const dog = state.dog;
@@ -1370,7 +1510,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       }
     }
 
-    const camper = state.vehicle;
+    const camper = state.driving ? state.vehicle : null;
     if (camper) {
       ctx.fillStyle = "#9fc3c9";
       const cx = (camper.x / WORLD_PX) * size;

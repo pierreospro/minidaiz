@@ -32,6 +32,7 @@ import {
   blockedAt,
   G,
   generateWorld,
+  homeTown,
   MAX_POIS,
   TILE,
   tilesHash,
@@ -39,6 +40,28 @@ import {
   WORLD_TILES,
 } from "../src/sim/world";
 import { parseSave, restore, serialize } from "../src/sim/save";
+
+/** Towns are zombie-free, so combat tests step just outside the safe ring. */
+function outOfTown(s: { player: { x: number; y: number } }, w: ReturnType<typeof generateWorld>): void {
+  const t = homeTown(w);
+  if (!t) return;
+  for (let d = t.r * TILE + 90; d < t.r * TILE + 700; d += 40) {
+    for (const [dx, dy] of [
+      [d, 0],
+      [0, d],
+      [-d, 0],
+      [0, -d],
+    ] as const) {
+      const x = t.x + dx;
+      const y = t.y + dy;
+      if (x < 80 || y < 80 || x > WORLD_PX - 80 || y > WORLD_PX - 80) continue;
+      if (blockedAt(w, x, y)) continue;
+      s.player.x = x;
+      s.player.y = y;
+      return;
+    }
+  }
+}
 import { canCraft, craft } from "../src/sim/craft";
 import { BIOME } from "../src/sim/biomes";
 import { ITEMS, rollLoot, type ContainerKind } from "../src/sim/loot";
@@ -75,7 +98,7 @@ import {
   updateStructures,
 } from "../src/sim/base";
 import { enterVehicle, exitVehicle, nearestVehicle, refuel, updateVehicle, upgradeVehicle, vehicleNear } from "../src/sim/vehicles";
-import { acceptQuest, claimQuest, recruitDog, trade, updateDog } from "../src/sim/people";
+import { acceptQuest, claimQuest, recruitDog, townTraders, trade, updateDog } from "../src/sim/people";
 import { RECRUIT_REP, createVillagers, recruitVillager, reputationLine, talkTo, updateVillagers } from "../src/sim/villagers";
 import { MAX_LEVEL, carryBonus, gainXp, levelForXp, maxHpBonus, meleeMul, xpProgress } from "../src/sim/progression";
 import { gainProficiency, profDamageMul, profLevel } from "../src/sim/proficiency";
@@ -560,7 +583,7 @@ describe("saves", () => {
     expect(Number.isFinite(s.clock)).toBe(true);
     expect(Number.isFinite(s.player.anim)).toBe(true);
     expect(SIM_DT * 20000).toBeCloseTo(666.67, 1);
-    expect(Object.keys(s.inventory).length).toBe(4);
+    expect(Object.keys(s.inventory).length).toBe(6);
     expect(s.inventory.bandage).toBe(2);
   });
 });
@@ -571,6 +594,7 @@ describe("infected and combat", () => {
   it("takes two melee hits to down a walker", () => {
     const w = generateWorld(2024);
     const s = createState(w);
+    outOfTown(s, w);
     s.player.dir = 2;
     const z = spawnZombie(s, w, s.player.x + 20, s.player.y, "walker");
     expect(z.hp).toBe(66);
@@ -879,7 +903,7 @@ describe("people", () => {
     expect(s.inventory.bandage).toBe(4);
     expect(s.inventory.cloth).toBe(2);
     expect(trade(s, 1)).toBe(true);
-    expect(s.inventory.pistolAmmo).toBe(22);
+    expect(s.inventory.pistolAmmo).toBe(160);
     acceptQuest(s);
     s.inventory.cloth = 3;
     expect(claimQuest(s)).toBe(true);
@@ -900,7 +924,7 @@ describe("people", () => {
     s.inventory.scrap = 4;
     expect(claimQuest(s)).toBe(true);
     expect(s.questStage).toBe(3);
-    expect(s.inventory.rifleAmmo).toBe(12);
+    expect(s.inventory.rifleAmmo).toBe(102);
     s.inventory.cookedMeat = 2;
     expect(claimQuest(s)).toBe(true);
     expect(s.questStage).toBe(4);
@@ -925,7 +949,7 @@ describe("vehicles", () => {
     const w = generateWorld(2024);
     const s = createState(w);
     s.spawnTimer = 1e9;
-    const v = s.vehicle!;
+    const v = s.vehicles[0]!;
     s.player.x = v.x;
     s.player.y = v.y;
     expect(nearestVehicle(s)).not.toBeNull();
@@ -943,12 +967,12 @@ describe("vehicles", () => {
   it("refuels from a fuel can", () => {
     const w = generateWorld(2024);
     const s = createState(w);
-    s.vehicle!.fuel = 10;
-    s.player.x = s.vehicle!.x;
-    s.player.y = s.vehicle!.y;
+    s.vehicles[0]!.fuel = 10;
+    s.player.x = s.vehicles[0]!.x;
+    s.player.y = s.vehicles[0]!.y;
     s.inventory.fuel = 1;
     expect(refuel(s)).toBe(true);
-    expect(s.vehicle!.fuel).toBe(45);
+    expect(s.vehicles[0]!.fuel).toBe(45);
     expect(s.inventory.fuel).toBeUndefined();
     expect(refuel(s)).toBe(false);
   });
@@ -957,7 +981,11 @@ describe("vehicles", () => {
     const w = generateWorld(2024);
     const s = createState(w);
     s.spawnTimer = 1e9;
-    const v = s.vehicle!;
+    const v = s.vehicles[0]!;
+    outOfTown(s, w);
+    v.x = s.player.x;
+    v.y = s.player.y;
+    s.vehicle = v;
     s.driving = true;
     s.player.x = v.x;
     s.player.y = v.y;
@@ -1123,6 +1151,9 @@ describe("survival", () => {
   it("warms up next to a fire and cools away from it", () => {
     const w = generateWorld(20261130);
     const s = createState(w);
+    const fire = w.fires[0]!;
+    s.player.x = fire.x + 20;
+    s.player.y = fire.y + 10;
     expect(fireNear(s, w, 92)).toBe(true);
     s.vitals.warmth = 40;
     for (let i = 0; i < 600; i++) step(s, w, emptyInput());
@@ -1194,21 +1225,21 @@ describe("campervan", () => {
   it("welds armour plates onto the camper and keeps them in the save", () => {
     const w = generateWorld(99);
     const s = createState(w);
-    expect(s.vehicle).not.toBeNull();
-    s.player.x = s.vehicle!.x;
-    s.player.y = s.vehicle!.y + 10;
+    expect(s.vehicles.length).toBeGreaterThan(0);
+    s.player.x = s.vehicles[0]!.x;
+    s.player.y = s.vehicles[0]!.y + 10;
     expect(vehicleNear(s)).toBe(true);
     expect(upgradeVehicle(s)).toBe(false);
     s.inventory.scrap = 9;
     s.inventory.wood = 6;
     expect(upgradeVehicle(s)).toBe(true);
-    expect(s.vehicle!.armor).toBe(1);
+    expect(s.vehicles[0]!.armor).toBe(1);
     expect(s.inventory.scrap).toBe(6);
     expect(s.inventory.wood).toBe(4);
     const raw = serialize(s, w);
     const s2 = createState(generateWorld(99));
     restore(s2, generateWorld(99), parseSave(raw)!);
-    expect(s2.vehicle!.armor).toBe(1);
+    expect(s2.vehicles[0]!.armor).toBe(1);
   });
 
   it("keeps camper storage across a save", () => {
@@ -1283,7 +1314,7 @@ describe("equipment and item catalog", () => {
     expect(armorOf(s.equipment)).toBeGreaterThan(0.3);
     expect(meleeBonusOf(s.equipment)).toBe(28);
     expect(warmthOf(s.equipment)).toBeGreaterThan(0.3);
-    expect(carriedSize({ scrap: 5, bandage: 10, pistolAmmo: 20 })).toBeCloseTo(2 + 3 + 2, 5);
+    expect(carriedSize({ scrap: 5, bandage: 10, pistolAmmo: 20 })).toBeCloseTo(2 + 3, 5); // ammo is weightless
     expect(carriedSize({ rifle: 1 })).toBe(3);
   });
 
@@ -1465,6 +1496,7 @@ describe("wounds, blood and proficiency", () => {
   it("a badly hurt bandit breaks off instead of fighting to the death", () => {
     const w = generateWorld(20261130);
     const s = createState(w);
+    outOfTown(s, w);
     const p = s.player;
     const z = spawnZombie(s, w, p.x + 24, p.y, "bandit");
     z.hp = z.maxHp * 0.2;
@@ -1798,5 +1830,51 @@ describe("stairs and upper floors", () => {
     step(s, w, emptyInput());
     expect(s.player.pz).toBe(0);
     expect(s.player.hp).toBeLessThan(hp);
+  });
+});
+
+describe("town start", () => {
+  it("wakes you up inside a town with a full load of ammo", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const town = homeTown(w);
+    expect(town).not.toBeNull();
+    const d = Math.hypot(town!.x - s.player.x, town!.y - s.player.y);
+    expect(d).toBeLessThan(town!.r * TILE);
+    expect(s.inventory.pistolAmmo).toBeGreaterThanOrEqual(100);
+    expect(s.inventory.rifleAmmo).toBeGreaterThanOrEqual(60);
+  });
+
+  it("parks three different cars around the spawn town", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    expect(s.vehicles).toHaveLength(3);
+    expect(new Set(s.vehicles.map((v) => v.kind)).size).toBe(3);
+    for (const v of s.vehicles) {
+      expect(Math.hypot(v.x - w.spawn.x, v.y - w.spawn.y)).toBeLessThan(220);
+    }
+  });
+
+  it("puts a trader in every town", () => {
+    const w = generateWorld(2024);
+    const towns = w.pois.filter((p) => p.kind === "town");
+    const traders = townTraders(w);
+    expect(traders.length).toBe(towns.length);
+    for (const t of traders) {
+      const inside = towns.some((p) => Math.hypot(p.x - t.x, p.y - t.y) < p.r * TILE);
+      expect(inside).toBe(true);
+    }
+  });
+
+  it("walks infected back out of town instead of letting them in", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const town = homeTown(w)!;
+    s.spawnTimer = 1e9;
+    const z = spawnZombie(s, w, town.x + 20, town.y + 20, "walker");
+    const before = Math.hypot(z.x - town.x, z.y - town.y);
+    for (let i = 0; i < 40; i++) step(s, w, emptyInput());
+    const after = Math.hypot(z.x - town.x, z.y - town.y);
+    expect(after).toBeGreaterThan(before);
   });
 });

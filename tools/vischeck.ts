@@ -24,6 +24,14 @@ const factory = (w: number, h: number): { canvas: HTMLCanvasElement; ctx: Canvas
 
 const world = generateWorld(20261130);
 const state = createState(world);
+
+function setVehicle(v: { x: number; y: number; angle: number; speed: number; fuel: number; hp: number; armor: number }) {
+  const full = { id: 90, kind: "camper" as const, ...v };
+  state.vehicles = [full];
+  state.vehicle = full;
+  return full;
+}
+
 state.spawnTimer = 1e9;
 state.clock = 12 * 60;
 
@@ -147,14 +155,14 @@ const built = shot();
 const buildDiff = diff(base, built);
 state.structures = [];
 
-state.vehicle = { x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 40, fuel: 70, hp: 110, armor: 0 };
+setVehicle({ x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 40, fuel: 70, hp: 110, armor: 0 });
 state.driving = true;
 const truckShot = shot();
 const truckDiff = diff(base, truckShot);
 state.driving = false;
 state.vehicle = null;
 const noVehicle = shot();
-state.vehicle = { x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 0, fuel: 70, hp: 110, armor: 0 };
+setVehicle({ x: state.player.x - 46, y: state.player.y + 8, angle: -0.2, speed: 0, fuel: 70, hp: 110, armor: 0 });
 const parkedShot = shot();
 const parkedDiff = diff(noVehicle, parkedShot);
 state.vehicle = null;

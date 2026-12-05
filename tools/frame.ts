@@ -42,6 +42,14 @@ const seed = Number(process.argv[3] ?? 20261130);
 const world: World = generateWorld(seed);
 const state: GameState = createState(world);
 
+function setVehicle(v: { x: number; y: number; angle: number; speed: number; fuel: number; hp: number; armor: number }) {
+  const full = { id: 90, kind: "camper" as const, ...v };
+  state.vehicles = [full];
+  state.vehicle = full;
+  return full;
+}
+
+
 const frame = factory(VW, VH);
 const renderer = createRenderer(factory, frame.ctx, { w: VW, h: VH });
 
@@ -296,10 +304,10 @@ cells.push({ label: `Rifle shot at the treeline`, canvas: rifleShot });
 
 placePlayer(spawn.x - 20, spawn.y + 40);
 const truckFrame = fightShot(11 * 60 + 30, 160.8, () => {
-  state.vehicle = { x: state.player.x, y: state.player.y, angle: -0.35, speed: 62, fuel: 70, hp: 108, armor: 0 };
+  const tv = setVehicle({ x: state.player.x, y: state.player.y, angle: -0.35, speed: 62, fuel: 70, hp: 108, armor: 0 });
   state.driving = true;
-  state.player.x = state.vehicle.x;
-  state.player.y = state.vehicle.y;
+  state.player.x = tv.x;
+  state.player.y = tv.y;
 });
 cells.push({ label: `Truck across the meadow`, canvas: truckFrame });
 
@@ -332,7 +340,7 @@ const lastStand = fightShot(21 * 60 + 20, 192.3, () => {
     { id: 2, kind: "barricade", x: spawn.x + 4, y: spawn.y - 32, hp: 90, fuel: 0, growth: 0, done: false },
     { id: 3, kind: "spikes", x: spawn.x - 30, y: spawn.y + 22, hp: 70, fuel: 0, growth: 0, done: false },
   ];
-  state.vehicle = { x: spawn.x + 62, y: spawn.y + 34, angle: -0.25, speed: 0, fuel: 48, hp: 96, armor: 0 };
+  setVehicle({ x: spawn.x + 62, y: spawn.y + 34, angle: -0.25, speed: 0, fuel: 48, hp: 96, armor: 0 });
   state.driving = false;
   state.dog = { x: spawn.x - 22, y: spawn.y + 30, hp: 52, recruited: true, down: false, cool: 0, anim: 2.1 };
   state.weapons[0] = { id: "shotgun", mag: 5, condition: 74, attachments: ["suppressor"] };

@@ -1,7 +1,25 @@
 import { blockedAt, walkableNear, WORLD_PX, type World } from "./world";
 import type { GameState } from "./sim";
 
+export type VehicleKind = "camper" | "pickup" | "hatch";
+
+export interface VehicleSpec {
+  name: string;
+  maxSpeed: number;
+  accel: number;
+  fuel: number;
+  hp: number;
+}
+
+export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
+  camper: { name: "Camper", maxSpeed: 112, accel: 88, fuel: 70, hp: 170 },
+  pickup: { name: "Pickup", maxSpeed: 126, accel: 104, fuel: 60, hp: 150 },
+  hatch: { name: "Hatchback", maxSpeed: 134, accel: 120, fuel: 46, hp: 118 },
+};
+
 export interface Vehicle {
+  id: number;
+  kind: VehicleKind;
   x: number;
   y: number;
   angle: number;
@@ -11,42 +29,68 @@ export interface Vehicle {
   armor: number;
 }
 
+/** Three motors parked around the spawn town, one of each body. */
+export function createVehicles(w: World): Vehicle[] {
+  const spots: Array<[VehicleKind, number, number, number]> = [
+    ["camper", 74, 18, 0.1],
+    ["pickup", -66, 44, Math.PI * 0.55],
+    ["hatch", 116, -58, Math.PI * 1.15],
+  ];
+  return spots.map(([kind, dx, dy, angle], i) => {
+    const spot = walkableNear(w, w.spawn.x + dx, w.spawn.y + dy);
+    const spec = VEHICLE_SPECS[kind];
+    return { id: i + 1, kind, x: spot.x, y: spot.y, angle, speed: 0, fuel: spec.fuel, hp: spec.hp, armor: 0 };
+  });
+}
+
 export function createVehicle(w: World): Vehicle {
-  const spot = walkableNear(w, w.spawn.x + 72, w.spawn.y + 16);
-  return { x: spot.x, y: spot.y, angle: 0, speed: 0, fuel: 65, hp: 160, armor: 0 };
+  return createVehicles(w)[0]!;
+}
+
+export function vehicleName(v: Vehicle | null | undefined): string {
+  return v ? VEHICLE_SPECS[v.kind].name : "vehicle";
 }
 
 export function nearestVehicle(s: GameState): Vehicle | null {
-  const v = s.vehicle;
-  if (!v) return null;
-  const dx = v.x - s.player.x;
-  const dy = v.y - s.player.y;
-  return dx * dx + dy * dy < 42 * 42 ? v : null;
+  let best: Vehicle | null = null;
+  let bestD = 42 * 42;
+  for (const v of s.vehicles) {
+    const d = (v.x - s.player.x) ** 2 + (v.y - s.player.y) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = v;
+    }
+  }
+  return best;
 }
 
-export function enterVehicle(s: GameState): boolean {
+export function enterVehicle(s: GameState, target?: Vehicle | null): boolean {
   if (s.driving) return false;
-  if (!nearestVehicle(s)) {
+  const v = target ?? nearestVehicle(s);
+  if (!v) {
     s.notices.push("No vehicle nearby");
     return false;
   }
+  s.vehicle = v;
   s.driving = true;
-  s.notices.push("Engine on. WASD to drive, T to exit");
+  s.notices.push(`${vehicleName(v)}: engine on. T to get out`);
   return true;
 }
 
 export function exitVehicle(s: GameState): boolean {
-  if (!s.driving || !s.vehicle) return false;
+  const v = s.vehicle;
+  if (!s.driving || !v) return false;
   s.driving = false;
-  s.vehicle.speed = 0;
-  s.player.x = s.vehicle.x + 24;
-  s.player.y = s.vehicle.y + 8;
+  v.speed = 0;
+  s.player.x = v.x + 24;
+  s.player.y = v.y + 8;
+  s.vehicle = null;
   s.notices.push("Engine off");
   return true;
 }
 
 export function refuel(s: GameState): boolean {
-  const v = s.vehicle;
+  const v = s.vehicle ?? nearestVehicle(s);
   if (!v) return false;
   const cans = s.inventory.fuel ?? 0;
   if (cans <= 0) {
@@ -68,7 +112,7 @@ export const VEHICLE_ARMOR_MAX = 3;
 export const VEHICLE_ARMOR_COST = { scrap: 3, wood: 2 } as const;
 
 export function vehicleNear(s: GameState): boolean {
-  const v = s.vehicle;
+  const v = s.vehicle ?? nearestVehicle(s);
   if (!v) return false;
   const dx = v.x - s.player.x;
   const dy = v.y - s.player.y;
@@ -76,7 +120,7 @@ export function vehicleNear(s: GameState): boolean {
 }
 
 export function upgradeVehicle(s: GameState): boolean {
-  const v = s.vehicle;
+  const v = s.vehicle ?? nearestVehicle(s);
   if (!v || !vehicleNear(s)) {
     s.notices.push("Stand next to the camper");
     return false;
@@ -115,7 +159,7 @@ function damageVehicle(s: GameState, amount: number): void {
 export function updateVehicle(s: GameState, w: World, dt: number, up: boolean, down: boolean, left: boolean, right: boolean): void {
   const v = s.vehicle;
   if (!v || !s.driving) {
-    if (v) v.speed *= Math.max(0, 1 - dt * 4);
+    for (const parked of s.vehicles) if (parked.speed) parked.speed *= Math.max(0, 1 - dt * 4);
     return;
   }
   if (v.hp <= 0) {
@@ -127,10 +171,11 @@ export function updateVehicle(s: GameState, w: World, dt: number, up: boolean, d
     s.notices.length = 0;
     return;
   }
+  const spec = VEHICLE_SPECS[v.kind];
   const throttle = up ? 1 : down ? -1 : 0;
-  const maxSpeed = 118;
+  const maxSpeed = spec.maxSpeed;
   if (throttle !== 0) {
-    v.speed += throttle * 95 * dt;
+    v.speed += throttle * spec.accel * dt;
     v.fuel = Math.max(0, v.fuel - dt * 0.55);
   } else {
     v.speed *= Math.max(0, 1 - dt * 1.1);

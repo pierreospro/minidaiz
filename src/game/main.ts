@@ -66,6 +66,7 @@ import {
   enterVehicle,
   exitVehicle,
   nearestVehicle,
+  vehicleName,
   refuel,
   upgradeVehicle,
   vehicleNear,
@@ -80,6 +81,7 @@ import {
   questReady,
   recruitDog,
   trade,
+  nearestTrader,
   traderPos,
 } from "../sim/people";
 import {
@@ -211,6 +213,28 @@ const buildBtn = document.getElementById("buildbtn") as HTMLButtonElement | null
 const vehEl = document.getElementById("veh");
 const reloadBtn = document.getElementById("reloadbtn") as HTMLButtonElement | null;
 const driveBtn = document.getElementById("drivebtn") as HTMLButtonElement | null;
+const gasPedalEl = document.getElementById("gaspedal") as HTMLButtonElement | null;
+const brakePedalEl = document.getElementById("brakepedal") as HTMLButtonElement | null;
+let gasHeld = false;
+let brakeHeld = false;
+
+function bindPedal(el: HTMLButtonElement | null, set: (on: boolean) => void): void {
+  if (!el) return;
+  const on = (e: Event): void => {
+    e.preventDefault();
+    set(true);
+    el.classList.add("on");
+  };
+  const off = (e: Event): void => {
+    e.preventDefault();
+    set(false);
+    el.classList.remove("on");
+  };
+  el.addEventListener("pointerdown", on);
+  el.addEventListener("pointerup", off);
+  el.addEventListener("pointercancel", off);
+  el.addEventListener("pointerleave", off);
+}
 const audio = createAudio();
 const tradeEl = document.getElementById("trade");
 const tradeListEl = document.getElementById("tradelist");
@@ -449,11 +473,10 @@ function start(ctx: CanvasRenderingContext2D): void {
     });
     if (resEl) resEl.textContent = `Wood ${state.inventory.wood ?? 0} \u00b7 Scrap ${state.inventory.scrap ?? 0}`;
     if (vehEl) {
-      const v = state.vehicle;
-      const near = nearestVehicle(state) ?? (state.driving ? v : null);
+      const near = state.driving ? state.vehicle : nearestVehicle(state);
       vehEl.hidden = !near;
       vehEl.textContent = near
-        ? `Camper ${Math.round(near.hp)}hp \u00b7 fuel ${Math.round(near.fuel)} \u00b7 armour ${near.armor ?? 0}/${VEHICLE_ARMOR_MAX}`
+        ? `${vehicleName(near)} ${Math.round(near.hp)}hp \u00b7 fuel ${Math.round(near.fuel)} \u00b7 armour ${near.armor ?? 0}/${VEHICLE_ARMOR_MAX}`
         : "";
     }
     if (buildOpen) refreshBuildList();
@@ -942,8 +965,9 @@ function start(ctx: CanvasRenderingContext2D): void {
       { title: "Tools & materials", cats: ["tool", "material"] },
       { title: "Valuables", cats: ["rare"] },
     ];
-    if (state.vehicle && vehicleNear(state)) {
-      const v = state.vehicle;
+    const nearVeh = state.driving ? state.vehicle : nearestVehicle(state);
+    if (nearVeh) {
+      const v = nearVeh;
       const section = document.createElement("div");
       const title = document.createElement("div");
       title.className = "inv-section-title";
@@ -1599,7 +1623,7 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   function exitCamper(): void {
     state.camper.inside = false;
-    const v = state.vehicle;
+    const v = state.vehicles.find((x) => x.kind === "camper") ?? nearestVehicle(state);
     if (v) {
       const spot = walkableNear(world, v.x - 26, v.y + 18);
       state.player.x = spot.x;
@@ -1621,27 +1645,25 @@ function start(ctx: CanvasRenderingContext2D): void {
       const z = state.zombies[body]!;
       return { kind: "body", id: z.id, label: `Loot ${ZOMBIE_NAME[z.kind].toLowerCase()} body`, verb: "Loot" };
     }
-    if (state.driving) return { kind: "vehicle", label: "Get out of truck", verb: "Exit" };
+    if (state.driving) return { kind: "vehicle", label: "Get out", verb: "Exit" };
     const idx = nearestContainer(state, world);
     const truck = nearestVehicle(state);
     if (idx >= 0 && truck) {
       const c = world.containers[idx]!;
       const cd = (c.x - state.player.x) ** 2 + (c.y - state.player.y) ** 2;
       const td = (truck.x - state.player.x) ** 2 + (truck.y - state.player.y) ** 2;
-      if (td < cd) return { kind: "vehicle", label: "Enter camper", verb: "Enter" };
+      if (td < cd) return { kind: "vehicle", label: `Enter ${vehicleName(truck).toLowerCase()}`, verb: "Enter" };
     }
     if (idx >= 0) {
       const text = containerText(idx);
       return { kind: "container", idx, ...text };
     }
-    if (truck) return { kind: "vehicle", label: "Enter camper", verb: "Enter" };
+    if (truck) return { kind: "vehicle", label: `Enter ${vehicleName(truck).toLowerCase()}`, verb: "Enter" };
     if (nearDog(state) && state.dog && !state.dog.recruited) {
       return { kind: "dog", label: "Feed the dog", verb: "Feed" };
     }
-    const tpos = traderPos(world);
-    const tdx = tpos.x - state.player.x;
-    const tdy = tpos.y - state.player.y;
-    if (tdx * tdx + tdy * tdy < 46 * 46) return { kind: "trader", label: "Trade", verb: "Trade" };
+    const townTrader = nearestTrader(world, state.player.x, state.player.y);
+    if (townTrader) return { kind: "trader", label: `Trade with ${townTrader.name}`, verb: "Trade" };
     const villager = nearestVillager(state);
     if (villager) {
       const canJoin = !villager.recruited && state.reputation >= RECRUIT_REP;
@@ -2124,12 +2146,35 @@ function start(ctx: CanvasRenderingContext2D): void {
     }
   }
 
+  bindPedal(gasPedalEl, (on) => {
+    gasHeld = on;
+  });
+  bindPedal(brakePedalEl, (on) => {
+    brakeHeld = on;
+  });
+
   function frame(now: number): void {
     const elapsedMs = Math.min(250, now - last);
     last = now;
     acc += elapsedMs / 1000;
 
+    if (document.body.classList.contains("driving") !== state.driving) {
+      document.body.classList.toggle("driving", state.driving);
+    }
     const inp = input.read();
+    if (state.driving) {
+      // Left stick is the wheel, right side holds the pedals.
+      const wheel = input.sticks().move;
+      if (gasHeld || brakeHeld || wheel.active) {
+        inp.up = gasHeld;
+        inp.down = brakeHeld;
+        inp.left = wheel.active && wheel.dx < -6;
+        inp.right = wheel.active && wheel.dx > 6;
+        inp.sprint = false;
+        inp.attack = false;
+        inp.melee = false;
+      }
+    }
     const stickAim = input.readAim();
     if (stickAim) {
       state.aimX = state.player.x + stickAim.x * 240;

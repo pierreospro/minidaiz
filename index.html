@@ -300,6 +300,23 @@
       }
       .stick.aim i { background: rgba(240,196,99,0.28); }
 
+      #pedals {
+        position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%);
+        display: none; flex-direction: column; gap: 14px; z-index: 3;
+      }
+      body.driving #pedals { display: flex; }
+      body.driving #aimstick, body.driving #attackbtn { display: none !important; }
+      .pedal {
+        pointer-events: auto; touch-action: none; cursor: pointer; font: inherit;
+        width: 86px; height: 74px; border-radius: 20px;
+        font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: #eae4d6;
+        background: rgba(13,17,16,0.8); border: 1px solid rgba(232,226,212,0.3);
+        box-shadow: 0 6px 18px rgba(0,0,0,0.4); user-select: none; -webkit-user-select: none;
+      }
+      .pedal.gas { border-color: rgba(140,214,142,0.6); background: rgba(24,46,26,0.84); }
+      .pedal.brake { border-color: rgba(226,120,110,0.6); background: rgba(52,22,20,0.84); }
+      .pedal.on { transform: scale(0.94); background: rgba(240,196,99,0.36); color: #14100a; }
+
       #more { position: absolute; inset: 0; display: none; place-items: end center; background: rgba(7,10,9,0.62); z-index: 7; pointer-events: auto; padding: 0; }
       #more.show { display: grid; }
       #moresheet {
@@ -518,6 +535,11 @@
 
       <div id="movestick" class="stick"><i></i></div>
       <div id="aimstick" class="stick aim"><i></i></div>
+
+      <div id="pedals" aria-label="Driving pedals">
+        <button id="gaspedal" class="pedal gas" type="button">GAS</button>
+        <button id="brakepedal" class="pedal brake" type="button">BRAKE</button>
+      </div>
 
       <div id="more">
         <div id="moresheet" role="dialog" aria-modal="true" aria-labelledby="moretitle">

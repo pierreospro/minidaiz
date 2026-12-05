@@ -3,6 +3,7 @@ import type { Wound } from "./survival";
 import { walkableNear, WORLD_PX, type World } from "./world";
 import { ITEMS, type LootStack } from "./loot";
 import { createEquipment, type EquipSlot, type Equipment } from "./equipment";
+import { createVehicles, type Vehicle } from "./vehicles";
 import { syncProgression } from "./progression";
 import {
   ATTACHMENT_NAME,
@@ -47,6 +48,17 @@ export interface SaveV11 {
   }>;
   gathered: Array<[number, number]>;
   vehicle: { x: number; y: number; angle: number; speed: number; fuel: number; hp: number; armor?: number } | null;
+  vehicles?: Array<{
+    id: number;
+    kind: string;
+    x: number;
+    y: number;
+    angle: number;
+    speed: number;
+    fuel: number;
+    hp: number;
+    armor: number;
+  }>;
   driving: boolean;
   dog: { x: number; y: number; hp: number; recruited: boolean; down: boolean } | null;
   questStage: number;
@@ -114,6 +126,17 @@ export function serialize(s: GameState, w: World): string {
     vehicle: s.vehicle
       ? { x: s.vehicle.x, y: s.vehicle.y, angle: s.vehicle.angle, speed: s.vehicle.speed, fuel: s.vehicle.fuel, hp: s.vehicle.hp, armor: s.vehicle.armor }
       : null,
+    vehicles: s.vehicles.map((v) => ({
+      id: v.id,
+      kind: v.kind,
+      x: v.x,
+      y: v.y,
+      angle: v.angle,
+      speed: v.speed,
+      fuel: v.fuel,
+      hp: v.hp,
+      armor: v.armor,
+    })),
     driving: s.driving,
     dog: s.dog
       ? { x: s.dog.x, y: s.dog.y, hp: s.dog.hp, recruited: s.dog.recruited, down: s.dog.down }
@@ -376,6 +399,28 @@ function readContainerLoot(raw: unknown): SaveV11["containers"] {
   return out;
 }
 
+function readVehicles(raw: unknown): NonNullable<SaveV11["vehicles"]> {
+  const out: NonNullable<SaveV11["vehicles"]> = [];
+  if (!Array.isArray(raw)) return out;
+  for (const row of raw) {
+    if (typeof row !== "object" || row === null) continue;
+    const v = row as Record<string, unknown>;
+    if (typeof v.kind !== "string" || !finite(v.x) || !finite(v.y)) continue;
+    out.push({
+      id: finite(v.id) ? Math.floor(v.id) : out.length + 1,
+      kind: v.kind,
+      x: v.x,
+      y: v.y,
+      angle: finite(v.angle) ? v.angle : 0,
+      speed: finite(v.speed) ? v.speed : 0,
+      fuel: finite(v.fuel) ? v.fuel : 0,
+      hp: finite(v.hp) ? v.hp : 100,
+      armor: finite(v.armor) ? v.armor : 0,
+    });
+  }
+  return out;
+}
+
 export function parseSave(raw: string | null): SaveV11 | null {
   if (!raw) return null;
   let data: unknown;
@@ -459,6 +504,7 @@ export function parseSave(raw: string | null): SaveV11 | null {
     structures: readStructures(d.structures),
     gathered: readGathered(d.gathered),
     vehicle: readVehicle(d.vehicle),
+    vehicles: readVehicles(d.vehicles),
     driving: d.driving === true && readVehicle(d.vehicle) !== null,
     dog: readDog(d.dog),
     questStage: finite(d.questStage) ? Math.max(0, Math.min(4, Math.floor(d.questStage))) : 0,
@@ -554,10 +600,35 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
   }));
   s.gathered = {};
   for (const [i, t] of sv.gathered) s.gathered[i] = t;
-  s.vehicle = sv.vehicle
-    ? { x: sv.vehicle.x, y: sv.vehicle.y, angle: sv.vehicle.angle, speed: sv.vehicle.speed, fuel: sv.vehicle.fuel, hp: sv.vehicle.hp, armor: Math.max(0, Math.min(3, sv.vehicle.armor ?? 0)) }
-    : null;
-  s.driving = sv.vehicle !== null && sv.driving === true;
+  const VEHOOD = new Set(["camper", "pickup", "hatch"]);
+  const saved = (sv.vehicles ?? []).filter((v) => VEHOOD.has(v.kind));
+  s.vehicles = saved.map((v, i) => ({
+    id: v.id ?? i + 1,
+    kind: v.kind as Vehicle["kind"],
+    x: v.x,
+    y: v.y,
+    angle: v.angle,
+    speed: 0,
+    fuel: Math.max(0, Math.min(100, v.fuel)),
+    hp: Math.max(1, v.hp),
+    armor: Math.max(0, Math.min(3, v.armor ?? 0)),
+  }));
+  if (s.vehicles.length === 0 && sv.vehicle) {
+    s.vehicles.push({
+      id: 1,
+      kind: "camper",
+      x: sv.vehicle.x,
+      y: sv.vehicle.y,
+      angle: sv.vehicle.angle,
+      speed: 0,
+      fuel: sv.vehicle.fuel,
+      hp: sv.vehicle.hp,
+      armor: Math.max(0, Math.min(3, sv.vehicle.armor ?? 0)),
+    });
+  }
+  if (s.vehicles.length === 0 && !sv.vehicle) s.vehicles = createVehicles(w);
+  s.vehicle = null;
+  s.driving = false;
   s.dog = sv.dog
     ? { x: sv.dog.x, y: sv.dog.y, hp: sv.dog.hp, recruited: sv.dog.recruited, down: sv.dog.down, cool: 0, anim: 0 }
     : null;

@@ -39,8 +39,42 @@ export function createDog(w: World): Dog {
   };
 }
 
+export interface TownTrader {
+  x: number;
+  y: number;
+  name: string;
+}
+
+/** Every trader stands in a town, one per town, by the well. */
+export function townTraders(w: World): TownTrader[] {
+  const out: TownTrader[] = [];
+  for (const p of w.pois) {
+    if (p.kind !== "town") continue;
+    out.push({ x: p.x + 30, y: p.y + 34, name: p.name });
+  }
+  if (out.length === 0) out.push({ x: w.spawn.x + 42, y: w.spawn.y + 26, name: "Trader" });
+  return out;
+}
+
+export function nearestTrader(w: World, x: number, y: number, radius = 46): TownTrader | null {
+  let best: TownTrader | null = null;
+  let bestD = radius * radius;
+  for (const t of townTraders(w)) {
+    const d = (t.x - x) ** 2 + (t.y - y) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return best;
+}
+
 export function traderPos(w: World): { x: number; y: number } {
-  return { x: w.spawn.x + 42, y: w.spawn.y + 26 };
+  const near = w.pois
+    .filter((p) => p.kind === "town")
+    .sort((a, b) => Math.hypot(a.x - w.spawn.x, a.y - w.spawn.y) - Math.hypot(b.x - w.spawn.x, b.y - w.spawn.y))[0];
+  if (!near) return { x: w.spawn.x + 42, y: w.spawn.y + 26 };
+  return { x: near.x + 30, y: near.y + 34 };
 }
 
 export function nearDog(s: GameState): boolean {

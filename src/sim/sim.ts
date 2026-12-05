@@ -1,6 +1,6 @@
 import { blockedAt, WORLD_PX, type World } from "./world";
 import { canStand, floorAtLevel, stairsAt, updateStructures } from "./base";
-import { createVehicle, updateVehicle, type Vehicle } from "./vehicles";
+import { createVehicles, updateVehicle, type Vehicle } from "./vehicles";
 import { createDog, spawnBandits, updateDog, type Dog } from "./people";
 import { createVillagers, updateVillagers, type Villager } from "./villagers";
 import { itemName, type LootStack } from "./loot";
@@ -167,6 +167,9 @@ export interface GameState {
   aimActive: boolean;
   tracers: Tracer[];
   gathered: Record<number, number>;
+  /** Every car in the world. */
+  vehicles: Vehicle[];
+  /** The car currently being driven, if any. */
   vehicle: Vehicle | null;
   driving: boolean;
   dog: Dog | null;
@@ -252,7 +255,7 @@ export function createState(world: World): GameState {
       pz: 0,
       stairsId: 0,
     },
-    inventory: { bandage: 2, cannedBeans: 2, waterBottle: 2, pistolAmmo: 12 },
+    inventory: { bandage: 2, cannedBeans: 2, waterBottle: 2, pistolAmmo: 150, rifleAmmo: 90, shells: 30 },
     drops: [],
     nextDropId: 1,
     zombies: [],
@@ -275,7 +278,8 @@ export function createState(world: World): GameState {
     aimActive: false,
     tracers: [],
     gathered: {},
-    vehicle: createVehicle(world),
+    vehicles: createVehicles(world),
+    vehicle: null,
     driving: false,
     dog: createDog(world),
     villagers: createVillagers(world),

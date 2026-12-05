@@ -1,5 +1,5 @@
 import { hash2 } from "../engine/rng";
-import { blockedAt, WORLD_PX, type World } from "./world";
+import { blockedAt, inTown, townOf, WORLD_PX, type World } from "./world";
 import type { LootStack } from "./loot";
 import { addInfection, addWound, applyDamage, armWoundPenalty, bandage as patchWounds, spendStamina } from "./survival";
 import {
@@ -464,6 +464,7 @@ function trySpawn(s: GameState, w: World): void {
     const y = p.y + Math.sin(a) * dist;
     if (x < 40 || y < 40 || x > WORLD_PX - 40 || y > WORLD_PX - 40) continue;
     if (blockedAt(w, x, y)) continue;
+    if (inTown(w, x, y, 90)) continue;
     const hx = x - w.spawn.x;
     const hy = y - w.spawn.y;
     if (hx * hx + hy * hy < 340 * 340) continue;
@@ -497,6 +498,18 @@ function updateZombie(s: GameState, w: World, z: Zombie, dt: number): void {
 
   const p = s.player;
   const def = KINDS[z.kind];
+  const town = townOf(w, z.x, z.y);
+  if (town) {
+    // Safe zone: infected that wander in are pushed straight back out.
+    const ax = z.x - town.x;
+    const ay = z.y - town.y;
+    const alen = Math.hypot(ax, ay) || 1;
+    z.aggro = 0;
+    z.state = "wander";
+    z.anim += dt * 3.4;
+    moveBody(w, z, ax / alen, ay / alen, def.speed * 1.35, dt);
+    return;
+  }
   const dx = p.x - z.x;
   const dy = p.y - z.y;
   const dist = Math.hypot(dx, dy);
