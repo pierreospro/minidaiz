@@ -456,6 +456,12 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const cc = at(x0 + TILE, y0 + TILE, 0);
       const dd = at(x0, y0 + TILE, 0);
       const hurt = Math.max(0, 1 - st.hp / 220);
+      const shaky = st.support === 0;
+      if (shaky) {
+        const wob = Math.sin(elapsed * 26 + st.id) * 0.9;
+        ctx.save();
+        ctx.translate(wob, 0);
+      }
 
       const quad = (pts: [number, number][], fill: string): void => {
         ctx.beginPath();
@@ -479,6 +485,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
           ctx.lineTo(p2[0], p2[1]);
           ctx.stroke();
         }
+        if (shaky) ctx.restore();
         return;
       }
 
@@ -511,6 +518,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         ctx.arc(mid[0] + 2.5, mid[1] - 2, 0.9, 0, Math.PI * 2);
         ctx.fill();
       }
+      if (shaky) ctx.restore();
       // chipped edges when damaged
       if (hurt > 0.45) {
         ctx.fillStyle = "rgba(24,16,10,0.45)";
@@ -800,7 +808,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       if (oy < -60 || oy > VH + 60) continue;
       const ox = isoX(st.x, st.y);
       if (ox < -60 || ox > VW + 60) continue;
-      drawables.push({ y: st.y, k: st.x + st.y, st });
+      drawables.push({ y: st.y, k: st.x + st.y + (st.z ?? 0) * 6, st });
     }
     if (state.vehicle && !state.driving) {
       const v = state.vehicle;

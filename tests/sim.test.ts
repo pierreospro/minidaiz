@@ -61,7 +61,17 @@ import {
   spawnZombie,
   useBandage,
 } from "../src/sim/combat";
-import { build, canAfford, canPlace, gather, gatherableAt, toggleDoor, updateStructures } from "../src/sim/base";
+import {
+  build,
+  canAfford,
+  canPlace,
+  gather,
+  gatherableAt,
+  repairStructure,
+  structureMaxHp,
+  toggleDoor,
+  updateStructures,
+} from "../src/sim/base";
 import { enterVehicle, exitVehicle, nearestVehicle, refuel, updateVehicle, upgradeVehicle, vehicleNear } from "../src/sim/vehicles";
 import { acceptQuest, claimQuest, recruitDog, trade, updateDog } from "../src/sim/people";
 import { RECRUIT_REP, createVillagers, recruitVillager, reputationLine, talkTo, updateVillagers } from "../src/sim/villagers";
@@ -1633,5 +1643,81 @@ describe("walls, doors and floors", () => {
     expect(restored.structures[0]!.kind).toBe("door");
     expect(restored.structures[0]!.open).toBe(true);
     expect(serialize(restored, w2)).toBe(raw);
+  });
+});
+describe("upper storeys and repair", () => {
+  function setup() {
+    const w = generateWorld(99);
+    const s = createState(w);
+    addItem(s, "wood", 80);
+    addItem(s, "scrap", 20);
+    s.player.x = 512 * TILE + 8;
+    s.player.y = 512 * TILE + 8;
+    s.player.dir = 2;
+    s.structures.length = 0;
+    s.ticks = 20;
+    return { w, s };
+  }
+
+  it("refuses an upper floor with nothing underneath", () => {
+    const { w, s } = setup();
+    const res = canPlace(s, w, "floor", 513 * TILE + 8, 512 * TILE + 8, 1);
+    expect(res.ok).toBe(false);
+    expect(res.reason).toMatch(/below|floor/i);
+  });
+
+  it("builds an upper floor once a wall stands under it", () => {
+    const { w, s } = setup();
+    expect(build(s, w, "wall")).toBe(true);
+    const wall = s.structures[s.structures.length - 1]!;
+    expect(canPlace(s, w, "floor", wall.x, wall.y, 1).ok).toBe(true);
+    expect(build(s, w, "floor", wall.x, wall.y, 1)).toBe(true);
+    const slab = s.structures[s.structures.length - 1]!;
+    expect(slab.z).toBe(1);
+    expect(slab.support).toBe(1);
+    // a wall upstairs needs the slab under it
+    expect(canPlace(s, w, "wall", wall.x + TILE, wall.y, 1).ok).toBe(false);
+    expect(build(s, w, "wall", wall.x, wall.y, 1)).toBe(true);
+  });
+
+  it("collapses an upper floor when its support is destroyed", () => {
+    const { w, s } = setup();
+    build(s, w, "wall");
+    const wall = s.structures[s.structures.length - 1]!;
+    build(s, w, "floor", wall.x, wall.y, 1);
+    const slab = s.structures[s.structures.length - 1]!;
+    expect(slab.support).toBe(1);
+    wall.hp = 0;
+    for (let i = 0; i < 6; i++) updateStructures(s, w, 1);
+    expect(s.structures.find((q) => q.id === slab.id)).toBeUndefined();
+    expect(s.notices.some((n) => /gave way/i.test(n))).toBe(true);
+  });
+
+  it("repairs a battered wall with wood", () => {
+    const { w, s } = setup();
+    build(s, w, "wall");
+    const wall = s.structures[s.structures.length - 1]!;
+    const max = structureMaxHp(wall);
+    wall.hp = max * 0.3;
+    const wood = s.inventory.wood ?? 0;
+    expect(repairStructure(s, wall)).toBe(true);
+    expect(wall.hp).toBeGreaterThan(max * 0.3);
+    expect(s.inventory.wood).toBe(wood - 2);
+    expect(repairStructure(s, wall)).toBe(true);
+    wall.hp = max;
+    expect(repairStructure(s, wall)).toBe(false);
+  });
+
+  it("lets infected chew through a wall", () => {
+    const { w, s } = setup();
+    build(s, w, "wall");
+    const wall = s.structures[s.structures.length - 1]!;
+    s.zombies.push({
+      id: 1, kind: "walker", x: wall.x - 10, y: wall.y, hp: 50, dir: 2, seed: 3, aggro: 5,
+      stagger: 0, flash: 0, dead: false, corpse: 0, anim: 0, attackT: 0,
+    } as never);
+    const before = wall.hp;
+    for (let i = 0; i < 10; i++) updateStructures(s, w, 0.1);
+    expect(wall.hp).toBeLessThan(before);
   });
 });

@@ -96,17 +96,114 @@ export function placeSpot(
   return { x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2, tx, ty };
 }
 
+const zOf = (st: Structure): number => st.z ?? 0;
+const onTile = (st: Structure, spot: { x: number; y: number }): boolean =>
+  Math.abs(st.x - spot.x) < TILE / 2 && Math.abs(st.y - spot.y) < TILE / 2;
+const besideTile = (st: Structure, spot: { x: number; y: number }): boolean => {
+  const dx = Math.abs(st.x - spot.x);
+  const dy = Math.abs(st.y - spot.y);
+  return dx < TILE * 1.5 && dy < TILE * 1.5 && !onTile(st, spot);
+};
+
+/** A floor on the storey below, if any. */
+function floorBelow(s: GameState, spot: { x: number; y: number }, level: number): boolean {
+  return s.structures.some((st) => st.kind === "floor" && zOf(st) === level - 1 && onTile(st, spot));
+}
+
+/** A wall upstairs stands on a floor of the same storey. */
+function slabHere(s: GameState, spot: { x: number; y: number }, level: number): boolean {
+  return s.structures.some((st) => st.kind === "floor" && zOf(st) === level && onTile(st, spot));
+}
+
+/** An upper floor needs a wall under it, or a neighbouring floor to extend from. */
+function upperFloorAnchor(s: GameState, spot: { x: number; y: number }, level: number): boolean {
+  const wallUnder = s.structures.some(
+    (st) => (st.kind === "wall" || st.kind === "door") && zOf(st) === level - 1 && onTile(st, spot),
+  );
+  const neighbour = s.structures.some(
+    (st) => (st.kind === "floor" || st.kind === "wall") && zOf(st) === level && besideTile(st, spot),
+  );
+  return wallUnder || neighbour;
+}
+
+/**
+ * Recompute which upper pieces are held up. Ground pieces are always held.
+ * Floors hold each other in chains, walls need a floor on the same tile.
+ */
+export function updateSupport(s: GameState): void {
+  const upper = s.structures.filter((st) => zOf(st) > 0);
+  for (const st of s.structures) if (zOf(st) === 0) st.support = 1;
+  if (upper.length === 0) return;
+  const supported = new Set<number>();
+  for (const st of upper) {
+    if (st.kind !== "floor") continue;
+    const wallUnder = s.structures.some(
+      (o) => zOf(o) === zOf(st) - 1 && (o.kind === "wall" || o.kind === "door") && onTile(o, st),
+    );
+    if (wallUnder) supported.add(st.id);
+  }
+  for (let pass = 0; pass < 64; pass++) {
+    let grew = false;
+    for (const st of upper) {
+      if (supported.has(st.id)) continue;
+      if (st.kind === "floor") {
+        const chain = upper.some((o) => supported.has(o.id) && (o.kind === "floor" || o.kind === "wall") && besideTile(o, st));
+        if (chain) {
+          supported.add(st.id);
+          grew = true;
+        }
+      } else {
+        const slab = upper.some((o) => supported.has(o.id) && o.kind === "floor" && onTile(o, st));
+        if (slab) {
+          supported.add(st.id);
+          grew = true;
+        }
+      }
+    }
+    if (!grew) break;
+  }
+  for (const st of upper) st.support = supported.has(st.id) ? 1 : 0;
+}
+
+/** Patch a damaged structure with 2 wood. */
+export function repairStructure(s: GameState, st: Structure): boolean {
+  const def = BUILD_BY_KIND[st.kind as BuildKind];
+  const max = def?.hp ?? 100;
+  if (st.hp >= max) {
+    s.notices.push("Nothing to repair");
+    return false;
+  }
+  if ((s.inventory.wood ?? 0) < 2) {
+    s.notices.push("Need 2 wood to repair");
+    return false;
+  }
+  const have = s.inventory.wood ?? 0;
+  if (have - 2 <= 0) delete s.inventory.wood;
+  else s.inventory.wood = have - 2;
+  st.hp = Math.min(max, st.hp + Math.round(max * 0.35));
+  s.notices.push(`Repaired to ${Math.round(st.hp)}/${max}`);
+  return true;
+}
+
 export function canPlace(
   s: GameState,
   w: World,
   kind: BuildKind,
   aimX?: number,
   aimY?: number,
+  level = 0,
 ): { ok: boolean; reason: string; x: number; y: number; tx: number; ty: number } {
   const spot = placeSpot(s, aimX, aimY);
   const buildable = kind === "wall" || kind === "door" || kind === "floor";
   if (!canAfford(s, kind)) return { ok: false, reason: `Need ${costString(kind)}`, ...spot };
-  if (buildable) {
+  if (buildable && level > 0) {
+    if (kind === "floor") {
+      if (!upperFloorAnchor(s, spot, level)) return { ok: false, reason: "Needs a wall or floor below", ...spot };
+    } else if (!slabHere(s, spot, level)) {
+      return { ok: false, reason: "Needs a floor under it", ...spot };
+    }
+  }
+  if (buildable && level === 0) {
     const t = tileAt(w, spot.tx, spot.ty);
     if (t === G.Water || t === G.Deep) return { ok: false, reason: "Not on water", ...spot };
     if (t === G.Wall) return { ok: false, reason: "Blocked ground", ...spot };
@@ -115,6 +212,7 @@ export function canPlace(
   }
   for (const st of s.structures) {
     if (st.kind === "wall" || st.kind === "door" || st.kind === "floor") {
+      if ((st.z ?? 0) !== level) continue;
       const same = Math.abs(st.x - spot.x) < TILE && Math.abs(st.y - spot.y) < TILE;
       if (!same) continue;
       // a floor and one wall piece may share a tile (wall stands on the slab)
@@ -130,12 +228,24 @@ export function canPlace(
   }
   const pdx = spot.x - s.player.x;
   const pdy = spot.y - s.player.y;
-  if (pdx * pdx + pdy * pdy < (TILE - 2) * (TILE - 2)) return { ok: false, reason: "Step back", ...spot };
+  const d2 = pdx * pdx + pdy * pdy;
+  if (level > 0) {
+    if (d2 > 56 * 56) return { ok: false, reason: "Too far up", ...spot };
+  } else if (d2 < (TILE - 2) * (TILE - 2)) {
+    return { ok: false, reason: "Step back", ...spot };
+  }
   return { ok: true, reason: "", ...spot };
 }
 
-export function build(s: GameState, w: World, kind: BuildKind, aimX?: number, aimY?: number): boolean {
-  const check = canPlace(s, w, kind, aimX, aimY);
+export function build(
+  s: GameState,
+  w: World,
+  kind: BuildKind,
+  aimX?: number,
+  aimY?: number,
+  level = 0,
+): boolean {
+  const check = canPlace(s, w, kind, aimX, aimY, level);
   if (!check.ok) {
     s.notices.push(check.reason);
     return false;
@@ -156,10 +266,12 @@ export function build(s: GameState, w: World, kind: BuildKind, aimX?: number, ai
     fuel: kind === "campfire" ? 100 : 0,
     growth: 0,
     done: false,
-    z: 0,
+    z: level,
     open: false,
     support: 1,
+    noSupportT: 0,
   });
+  if (level > 0) updateSupport(s);
   gainXp(s, 8);
   s.notices.push(`Built ${def.name.toLowerCase()}`);
   return true;
@@ -237,6 +349,27 @@ export function harvestCrop(s: GameState, st: Structure): boolean {
   return true;
 }
 
+export function structureMaxHp(st: Structure): number {
+  const def = BUILD_BY_KIND[st.kind as BuildKind];
+  return def?.hp ?? 120;
+}
+
+/** Closest damaged piece of the player's own build, for the repair prompt. */
+export function nearestHurtStructure(s: GameState, radius: number): Structure | null {
+  let best: Structure | null = null;
+  let bestD = radius * radius;
+  for (const st of s.structures) {
+    const max = structureMaxHp(st);
+    if (st.hp >= max * 0.98) continue;
+    const d = (st.x - s.player.x) ** 2 + (st.y - s.player.y) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = st;
+    }
+  }
+  return best;
+}
+
 export function nearestStructureKind(s: GameState, kind: BuildKind, radius: number): Structure | null {
   let best: Structure | null = null;
   let bestD = radius * radius;
@@ -263,7 +396,6 @@ export function nearestCrop(s: GameState): Structure | null {
 
 export function updateStructures(s: GameState, w: World, dt: number): void {
   for (const st of s.structures) {
-    if (st.done) continue;
     if (st.kind === "crop") st.growth = Math.min(1, st.growth + dt / 240);
     if (st.kind === "barricade" || st.kind === "wall" || st.kind === "door") {
       const reach = st.kind === "barricade" ? 20 : 15;
@@ -276,7 +408,24 @@ export function updateStructures(s: GameState, w: World, dt: number): void {
           const d = Math.sqrt(d2);
           z.x = st.x + (dx / d) * reach;
           z.y = st.y + (dy / d) * reach;
-          st.hp -= (st.kind === "barricade" ? 5 : 7) * dt;
+          // infected bash harder when the player is hiding behind the piece
+          const px = s.player.x - st.x;
+          const py = s.player.y - st.y;
+          const behind = px * dx + py * dy < 0 && px * px + py * py < 90 * 90;
+          const bite = st.kind === "barricade" ? 5 : behind ? 14 : 8;
+          st.hp -= bite * dt;
+          if (behind && s.particles.length < 150 && s.ticks % 18 === 0) {
+            s.particles.push({
+              x: st.x + (Math.random() - 0.5) * 8,
+              y: st.y,
+              vx: 0,
+              vy: -8,
+              life: 0.45,
+              max: 0.45,
+              size: 1,
+              kind: "dust",
+            });
+          }
         }
       }
     }
@@ -299,5 +448,43 @@ export function updateStructures(s: GameState, w: World, dt: number): void {
       }
     }
   }
-  s.structures = s.structures.filter((st) => st.hp > 0);
+  const broken = s.structures.some((st) => st.hp <= 0);
+  if (broken) s.structures = s.structures.filter((st) => st.hp > 0);
+
+  // upper storeys only stand while something holds them up
+  if (broken || s.ticks % 20 === 0) updateSupport(s);
+  const falling: Structure[] = [];
+  for (const st of s.structures) {
+    if (zOf(st) === 0) continue;
+    if (st.support === 1) {
+      st.noSupportT = 0;
+      continue;
+    }
+    st.noSupportT = (st.noSupportT ?? 0) + dt;
+    if ((st.noSupportT ?? 0) > 4) falling.push(st);
+  }
+  if (falling.length) {
+    for (const st of falling) {
+      s.notices.push("A floor gave way");
+      for (let i = 0; i < 5 && s.particles.length < 160; i++) {
+        s.particles.push({
+          x: st.x + (i - 2) * 3,
+          y: st.y,
+          vx: (i - 2) * 4,
+          vy: -6,
+          life: 0.7,
+          max: 0.7,
+          size: 2,
+          kind: "dust",
+        });
+      }
+    }
+    s.structures = s.structures.filter((st) => !falling.includes(st));
+    updateSupport(s);
+  }
+
+  if (broken) {
+    s.structures = s.structures.filter((st) => st.hp > 0);
+    updateSupport(s);
+  }
 }

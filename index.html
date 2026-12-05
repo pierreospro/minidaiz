@@ -80,6 +80,11 @@
       #build { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.62); z-index: 6; pointer-events: auto; }
       #build.show { display: grid; }
       #buildsheet { width: min(430px, 92vw); background: rgba(13,17,16,0.96); border: 1px solid rgba(232,226,212,0.22); border-radius: 10px; padding: 14px 16px; box-shadow: 0 18px 60px rgba(0,0,0,0.5); }
+      #buildlevel { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; }
+      #buildlevel .lvl-label { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(236,230,216,0.5); }
+      #buildlevel .lvl { font: inherit; font-size: 11px; padding: 3px 10px; border-radius: 6px; border: 1px solid rgba(232,226,212,0.24); background: rgba(255,255,255,0.04); color: #cfc7b6; cursor: pointer; }
+      #buildlevel .lvl.on { background: rgba(226,190,92,0.22); border-color: rgba(226,190,92,0.7); color: #f3e6c4; }
+      #buildlevel .lvl-hint { margin-left: auto; font-size: 10px; color: rgba(236,230,216,0.42); }
       #buildsheet h2 { margin: 0 0 2px; font-size: 14px; letter-spacing: 0.04em; color: #ece6d8; }
       #buildsheet .sub { font-size: 10px; color: rgba(236,230,216,0.55); margin-bottom: 10px; }
       .build-row { display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 7px; border: 1px solid rgba(232,226,212,0.12); background: rgba(232,226,212,0.04); margin-bottom: 6px; text-align: left; width: 100%; color: inherit; font: inherit; cursor: pointer; }
@@ -627,6 +632,7 @@
         <div id="buildsheet">
           <h2>Build</h2>
           <div class="sub">B or Esc to close &middot; E to gather wood, scrap and berries</div>
+          <div id="buildlevel"></div>
           <div id="buildlist"></div>
         </div>
       </div>

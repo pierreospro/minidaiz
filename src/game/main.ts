@@ -92,7 +92,10 @@ import {
   gatherableAt,
   harvestCrop,
   nearestCrop,
+  nearestHurtStructure,
   nearestStructureKind,
+  repairStructure,
+  structureMaxHp,
   toggleDoor,
 } from "../sim/base";
 import {
@@ -566,6 +569,7 @@ function start(ctx: CanvasRenderingContext2D): void {
   function toggleBuild(open = !buildOpen): void {
     if (open) input.reset();
     buildOpen = open;
+    if (buildOpen) refreshLevelBar();
     if (buildOpen && inventoryOpen) toggleInventory(false);
     if (buildOpen && moreOpen) toggleMore(false);
     if (buildOpen && lootOpen) closeLoot();
@@ -574,8 +578,36 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (buildOpen) refreshBuildList();
   }
 
+  let buildLevel = 0;
+
+  function refreshLevelBar(): void {
+    const el = document.getElementById("buildlevel");
+    if (!el) return;
+    el.textContent = "";
+    const label = document.createElement("span");
+    label.className = "lvl-label";
+    label.textContent = "Level";
+    el.append(label);
+    for (const [lvl, name] of [[0, "Ground"], [1, "Upper"]] as const) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "lvl" + (buildLevel === lvl ? " on" : "");
+      b.textContent = name;
+      b.addEventListener("click", () => {
+        buildLevel = lvl;
+        refreshLevelBar();
+        refreshBuildList();
+      });
+      el.append(b);
+    }
+    const hint = document.createElement("span");
+    hint.className = "lvl-hint";
+    hint.textContent = buildLevel === 0 ? "on the dirt" : "needs a wall below";
+    el.append(hint);
+  }
+
   function tryBuild(kind: (typeof BUILDS)[number]["kind"]): void {
-    if (placeStructure(state, world, kind)) {
+    if (placeStructure(state, world, kind, undefined, undefined, buildLevel)) {
       toggleBuild(false);
       refreshHud();
       save();
@@ -1497,6 +1529,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     | { kind: "sleep"; label: string; verb: string }
     | { kind: "gather"; idx: number; label: string; verb: string }
     | { kind: "door"; id: number; label: string; verb: string }
+    | { kind: "repair"; id: number; label: string; verb: string }
     | { kind: "harvest"; label: string; verb: string }
     | { kind: "camperEnter"; label: string; verb: string }
     | { kind: "camperExit"; label: string; verb: string }
@@ -1619,6 +1652,11 @@ function start(ctx: CanvasRenderingContext2D): void {
         verb: canJoin ? "Ask" : "Talk",
       };
     }
+    const hurt = nearestHurtStructure(state, 44);
+    if (hurt) {
+      const pct = Math.round((hurt.hp / structureMaxHp(hurt)) * 100);
+      return { kind: "repair", id: hurt.id, label: `Repair ${hurt.kind} (${pct}%)`, verb: "Repair" };
+    }
     const door = nearestStructureKind(state, "door", 40);
     if (door) {
       return {
@@ -1645,6 +1683,16 @@ function start(ctx: CanvasRenderingContext2D): void {
     const target = interactionTarget();
     if (!target) {
       showToast("Nothing to interact with");
+      return;
+    }
+    if (target.kind === "repair") {
+      const st = state.structures.find((q) => q.id === target.id);
+      if (!st) {
+        showToast("Structure is gone");
+        return;
+      }
+      if (repairStructure(state, st)) afterUse();
+      else refreshHud();
       return;
     }
     if (target.kind === "door") {
@@ -1940,7 +1988,7 @@ function start(ctx: CanvasRenderingContext2D): void {
         input.triggerAttack();
       },
       build(kind: "campfire" | "barricade" | "spikes" | "crop" | "wall" | "door" | "floor") {
-        const ok = placeStructure(state, world, kind);
+        const ok = placeStructure(state, world, kind, undefined, undefined, buildLevel);
         afterUse();
         return ok;
       },
