@@ -67,8 +67,10 @@ import {
   canPlace,
   gather,
   gatherableAt,
+  canStand,
   repairStructure,
   structureMaxHp,
+  updateSupport,
   toggleDoor,
   updateStructures,
 } from "../src/sim/base";
@@ -1719,5 +1721,82 @@ describe("upper storeys and repair", () => {
     const before = wall.hp;
     for (let i = 0; i < 10; i++) updateStructures(s, w, 0.1);
     expect(wall.hp).toBeLessThan(before);
+  });
+});
+describe("stairs and upper floors", () => {
+  function deck() {
+    const w = generateWorld(99);
+    const s = createState(w);
+    addItem(s, "wood", 120);
+    addItem(s, "scrap", 40);
+    s.structures.length = 0;
+    s.ticks = 20;
+    s.player.pz = 0;
+    s.player.stairsId = 0;
+    s.player.x = 511 * TILE + 8;
+    s.player.y = 512 * TILE + 8;
+    s.player.dir = 2;
+    // wall at 513 with a slab on it, a second slab beside it, stairs under that slab
+    const wx = 513 * TILE + 8;
+    const wy = 512 * TILE + 8;
+    const mk = (id: number, kind: string, x: number, y: number, z: number) =>
+      ({ id, kind, x, y, hp: 200, fuel: 0, growth: 0, done: false, z, open: false, support: 1, noSupportT: 0 }) as never;
+    s.structures.push(mk(1, "wall", wx, wy, 0));
+    s.structures.push(mk(2, "floor", wx, wy, 1));
+    s.structures.push(mk(3, "floor", wx + TILE, wy, 1));
+    updateSupport(s);
+    return { w, s, wx, wy };
+  }
+
+  it("builds stairs once there is an upper floor above them", () => {
+    const { w, s, wx, wy } = deck();
+    // the player's own tile has no slab above it -> refused
+    expect(canPlace(s, w, "stairs", s.player.x, s.player.y).ok).toBe(false);
+    expect(canPlace(s, w, "stairs", wx + TILE, wy).ok).toBe(true);
+    expect(build(s, w, "stairs", wx + TILE, wy)).toBe(true);
+    const stairs = s.structures[s.structures.length - 1]!;
+    expect(stairs.kind).toBe("stairs");
+    expect(stairs.z).toBe(0);
+  });
+
+  it("takes the player up and back down", () => {
+    const { w, s, wx, wy } = deck();
+    expect(build(s, w, "stairs", wx + TILE, wy)).toBe(true);
+    s.player.x = wx + TILE;
+    s.player.y = wy;
+    step(s, w, emptyInput());
+    expect(s.player.pz).toBe(1);
+    // step off onto the deck and back
+    s.player.x = wx + TILE / 2;
+    step(s, w, emptyInput());
+    expect(s.player.pz).toBe(1);
+    s.player.x = wx;
+    step(s, w, emptyInput());
+    expect(s.player.pz).toBe(1);
+    s.player.x = wx + TILE;
+    step(s, w, emptyInput());
+    expect(s.player.pz).toBe(0);
+  });
+
+  it("only lets you walk where there is a slab upstairs", () => {
+    const { s, wx, wy } = deck();
+    expect(canStand(s, wx, wy, 1)).toBe(true);
+    expect(canStand(s, wx + TILE, wy, 1)).toBe(true);
+    expect(canStand(s, wx, wy + TILE, 1)).toBe(false);
+    // ground walls do not block you on the upper storey
+    expect(canStand(s, wx, wy, 0)).toBe(false);
+    expect(canStand(s, wx, wy, 1)).toBe(true);
+  });
+
+  it("drops the player when the slab under them goes", () => {
+    const { w, s, wx, wy } = deck();
+    s.player.pz = 1;
+    s.player.x = wx;
+    s.player.y = wy;
+    s.structures.find((st) => st.kind === "floor" && (st.z ?? 0) === 1 && st.x === wx)!.support = 0;
+    const hp = s.player.hp;
+    step(s, w, emptyInput());
+    expect(s.player.pz).toBe(0);
+    expect(s.player.hp).toBeLessThan(hp);
   });
 });

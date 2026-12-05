@@ -4,7 +4,15 @@ import { itemName } from "./loot";
 import { carryBonus, gainXp, levelForXp } from "./progression";
 import { capacityOf, carriedSize, itemSize } from "./equipment";
 
-export type BuildKind = "campfire" | "barricade" | "spikes" | "crop" | "wall" | "door" | "floor";
+export type BuildKind =
+  | "campfire"
+  | "barricade"
+  | "spikes"
+  | "crop"
+  | "wall"
+  | "door"
+  | "floor"
+  | "stairs";
 
 export interface BuildDef {
   kind: BuildKind;
@@ -22,6 +30,7 @@ export const BUILDS: BuildDef[] = [
   { kind: "wall", name: "Wall", desc: "A solid wall on one tile. Blocks infected and sight.", cost: { wood: 6 }, hp: 220 },
   { kind: "door", name: "Door", desc: "Wall with a door you can open and close.", cost: { wood: 5, scrap: 2 }, hp: 180 },
   { kind: "floor", name: "Floor", desc: "Foundation slab. Walls stand on it.", cost: { wood: 4 }, hp: 160 },
+  { kind: "stairs", name: "Stairs", desc: "Walk on to reach an upper floor.", cost: { wood: 6, scrap: 2 }, hp: 150 },
 ];
 
 export const BUILD_BY_KIND: Record<BuildKind, BuildDef> = {
@@ -32,6 +41,7 @@ export const BUILD_BY_KIND: Record<BuildKind, BuildDef> = {
   wall: BUILDS[4]!,
   door: BUILDS[5]!,
   floor: BUILDS[6]!,
+  stairs: BUILDS[7]!,
 };
 
 /** Structures that occupy a full tile and stop movement. */
@@ -108,6 +118,40 @@ const besideTile = (st: Structure, spot: { x: number; y: number }): boolean => {
 /** A floor on the storey below, if any. */
 function floorBelow(s: GameState, spot: { x: number; y: number }, level: number): boolean {
   return s.structures.some((st) => st.kind === "floor" && zOf(st) === level - 1 && onTile(st, spot));
+}
+
+/** The solid piece (wall/door) covering a point on a given storey. */
+export function solidPieceAt(s: GameState, x: number, y: number, level: number): Structure | null {
+  for (const st of s.structures) {
+    if (zOf(st) !== level) continue;
+    if (!(st.kind === "wall" || (st.kind === "door" && !st.open))) continue;
+    if (Math.abs(x - st.x) <= TILE / 2 && Math.abs(y - st.y) <= TILE / 2) return st;
+  }
+  return null;
+}
+
+/** A load-bearing floor covering a point on a given storey. */
+export function floorAtLevel(s: GameState, x: number, y: number, level: number): Structure | null {
+  for (const st of s.structures) {
+    if (st.kind !== "floor" || zOf(st) !== level || st.support === 0) continue;
+    if (Math.abs(x - st.x) <= TILE / 2 && Math.abs(y - st.y) <= TILE / 2) return st;
+  }
+  return null;
+}
+
+export function stairsAt(s: GameState, x: number, y: number): Structure | null {
+  for (const st of s.structures) {
+    if (st.kind !== "stairs" || zOf(st) !== 0) continue;
+    if (Math.abs(x - st.x) <= TILE / 2 && Math.abs(y - st.y) <= TILE / 2) return st;
+  }
+  return null;
+}
+
+/** Can the player stand at this point on this storey? */
+export function canStand(s: GameState, x: number, y: number, level: number): boolean {
+  if (solidPieceAt(s, x, y, level)) return false;
+  if (level === 0) return true;
+  return floorAtLevel(s, x, y, level) !== null;
 }
 
 /** A wall upstairs stands on a floor of the same storey. */
@@ -194,8 +238,12 @@ export function canPlace(
   level = 0,
 ): { ok: boolean; reason: string; x: number; y: number; tx: number; ty: number } {
   const spot = placeSpot(s, aimX, aimY);
-  const buildable = kind === "wall" || kind === "door" || kind === "floor";
+  const buildable = kind === "wall" || kind === "door" || kind === "floor" || kind === "stairs";
+  if (kind === "stairs") level = 0;
   if (!canAfford(s, kind)) return { ok: false, reason: `Need ${costString(kind)}`, ...spot };
+  if (kind === "stairs" && !floorAtLevel(s, spot.x, spot.y, 1)) {
+    return { ok: false, reason: "Needs an upper floor above", ...spot };
+  }
   if (buildable && level > 0) {
     if (kind === "floor") {
       if (!upperFloorAnchor(s, spot, level)) return { ok: false, reason: "Needs a wall or floor below", ...spot };
@@ -245,7 +293,7 @@ export function build(
   aimY?: number,
   level = 0,
 ): boolean {
-  const check = canPlace(s, w, kind, aimX, aimY, level);
+  const check = canPlace(s, w, kind, aimX, aimY, kind === "stairs" ? 0 : level);
   if (!check.ok) {
     s.notices.push(check.reason);
     return false;
@@ -266,7 +314,7 @@ export function build(
     fuel: kind === "campfire" ? 100 : 0,
     growth: 0,
     done: false,
-    z: level,
+    z: kind === "stairs" ? 0 : level,
     open: false,
     support: 1,
     noSupportT: 0,

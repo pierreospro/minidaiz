@@ -427,6 +427,8 @@ export function damagePlayer(
 ): boolean {
   const p = s.player;
   if (s.dead || p.iframe > 0) return false;
+  // infected cannot reach anyone standing on an upper floor
+  if ((p.pz ?? 0) > 0) return false;
   const armor = Math.min(0.7, armorOf(s.equipment) + armorBonus(levelForXp(s.xp)));
   const reduced = amount * (1 - armor);
   applyDamage(s, reduced, bite ? "Killed by the infected" : "Wounds");

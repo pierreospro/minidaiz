@@ -1,5 +1,5 @@
 import { blockedAt, WORLD_PX, type World } from "./world";
-import { updateStructures } from "./base";
+import { canStand, floorAtLevel, stairsAt, updateStructures } from "./base";
 import { createVehicle, updateVehicle, type Vehicle } from "./vehicles";
 import { createDog, spawnBandits, updateDog, type Dog } from "./people";
 import { createVillagers, updateVillagers, type Villager } from "./villagers";
@@ -17,7 +17,15 @@ import {
   type WeaponInstance,
 } from "./weapons";
 
-import { createVitals, legWoundPenalty, updateVitals, type Vitals, type Wound, BLOOD_MAX } from "./survival";
+import {
+  applyDamage,
+  createVitals,
+  legWoundPenalty,
+  updateVitals,
+  type Vitals,
+  type Wound,
+  BLOOD_MAX,
+} from "./survival";
 import { capacityOf, carriedSize, createEquipment, itemSize, type Equipment } from "./equipment";
 import { carryBonus, gainXp, levelForXp, syncProgression } from "./progression";
 import { itemTier } from "./loot";
@@ -57,6 +65,10 @@ export interface Player {
   attackT: number;
   hurtT: number;
   iframe: number;
+  /** Storey the player is standing on: 0 = ground, 1 = upper floor. */
+  pz: number;
+  /** Last stairs used, so a step up does not immediately become a step down. */
+  stairsId: number;
 }
 
 export interface CamperState {
@@ -171,7 +183,16 @@ export interface GameState {
 
 export interface Structure {
   id: number;
-  kind: "campfire" | "barricade" | "spikes" | "crop" | "generator" | "wall" | "door" | "floor";
+  kind:
+    | "campfire"
+    | "barricade"
+    | "spikes"
+    | "crop"
+    | "generator"
+    | "wall"
+    | "door"
+    | "floor"
+    | "stairs";
   x: number;
   y: number;
   hp: number;
@@ -228,6 +249,8 @@ export function createState(world: World): GameState {
       attackT: 0,
       hurtT: 0,
       iframe: 0,
+      pz: 0,
+      stairsId: 0,
     },
     inventory: { bandage: 2, cannedBeans: 2, waterBottle: 2, pistolAmmo: 12 },
     drops: [],
@@ -297,6 +320,30 @@ export function step(s: GameState, w: World, inp: InputState): void {
     else s.player.dir = dy > 0 ? 0 : 1;
   }
 
+  const stair = stairsAt(s, s.player.x, s.player.y);
+  if (stair) {
+    if (s.player.stairsId !== stair.id) {
+      s.player.stairsId = stair.id;
+      if (s.player.pz === 0) {
+        if (floorAtLevel(s, stair.x, stair.y, 1)) {
+          s.player.pz = 1;
+          s.notices.push("Up the stairs");
+        }
+      } else {
+        s.player.pz = 0;
+        s.notices.push("Down the stairs");
+      }
+    }
+  } else if (s.player.stairsId !== 0) {
+    s.player.stairsId = 0;
+  }
+
+  if (s.player.pz > 0 && !floorAtLevel(s, s.player.x, s.player.y, 1)) {
+    s.player.pz = 0;
+    applyDamage(s, 12, "fall from the upper floor");
+    s.notices.push("The floor gave way — you fell");
+  }
+
   const canSprint = inp.sprint && s.vitals.stamina > 2;
   const limb = 1 - legWoundPenalty(s);
   const speed = (canSprint ? SPRINT : WALK) * limb;
@@ -307,8 +354,10 @@ export function step(s: GameState, w: World, inp: InputState): void {
   if (!s.driving && moving) {
     const nx = s.player.x + dx * speed * SIM_DT;
     const ny = s.player.y + dy * speed * SIM_DT;
-    if (!blockedAt(w, nx, s.player.y) && !solidAt(s, nx, s.player.y)) s.player.x = nx;
-    if (!blockedAt(w, s.player.x, ny) && !solidAt(s, s.player.x, ny)) s.player.y = ny;
+    const free = (x: number, y: number): boolean =>
+      canStand(s, x, y, s.player.pz) && (s.player.pz > 0 || !blockedAt(w, x, y));
+    if (free(nx, s.player.y)) s.player.x = nx;
+    if (free(s.player.x, ny)) s.player.y = ny;
     if (s.ticks % 9 === 0) {
       if (s.particles.length >= 170) s.particles.shift();
       s.particles.push({

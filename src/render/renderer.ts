@@ -439,6 +439,34 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   }
 
   function drawStructure(ctx: Ctx, st: Structure, ox: number, oy: number, elapsed: number): void {
+    if (st.kind === "stairs") {
+      const x0 = st.x - TILE / 2;
+      const y0 = st.y - TILE / 2;
+      const at = (wx: number, wy: number, hh: number): [number, number] => [
+        isoX(wx, wy),
+        isoY(wx, wy) - hh * ISO_K,
+      ];
+      const quad = (pts: [number, number][], fill: string): void => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0]![0], pts[0]![1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]![0], pts[i]![1]);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      };
+      for (let i = 0; i < 4; i++) {
+        const ya = y0 + (TILE * i) / 4;
+        const yb = y0 + (TILE * (i + 1)) / 4;
+        const h = (i + 1) * 3.5;
+        quad([at(x0, ya, h), at(x0 + TILE, ya, h), at(x0 + TILE, yb, h), at(x0, yb, h)], i % 2 ? "#93714a" : "#8a6a44");
+        quad([at(x0, yb, h), at(x0 + TILE, yb, h), at(x0 + TILE, yb, 0), at(x0, yb, 0)], "#5f472e");
+      }
+      // a riser post either side so it reads as a staircase
+      ctx.fillStyle = "#4d3823";
+      const post = at(x0 + 1, y0 + TILE - 1, 14);
+      ctx.fillRect(post[0] - 1, post[1], 2, 9);
+      return;
+    }
     if (st.kind === "wall" || st.kind === "door" || st.kind === "floor") {
       const x0 = st.x - TILE / 2;
       const y0 = st.y - TILE / 2;
@@ -768,6 +796,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     const reach = (VW + VH) / ISO_K;
     const start = lowerBound(props, centerY - reach - 64);
     const end = lowerBound(props, centerY + reach + 64);
+    const pzLift = (state.player.pz ?? 0) * 14 * ISO_K;
     const playerX = isoX(state.player.x, state.player.y);
     const playerY = isoY(state.player.x, state.player.y);
     let playerDrawn = false;
@@ -832,17 +861,18 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         drawCamper(ctx, v, isoX(v.x, v.y), isoY(v.x, v.y), true);
         return;
       }
-      drawShadow(ctx, playerX, playerY - 1, 6);
+      const py = playerY - pzLift;
+      drawShadow(ctx, playerX, py - 1, 6);
       const frameIdx = state.player.moving || state.player.attackT > 0 ? Math.floor(state.player.anim) % 4 : 0;
       const held = state.weapons[state.slot];
       const look = !held ? "none" : held.id === "pistol" || held.id === "smg" ? "pistol" : "long";
       const frame = (art.playerArmed[look][state.player.dir] as Sprite[])[frameIdx];
-      if (frame) blit(ctx, frame, playerX - frame.w / 2, playerY - frame.h + 2);
-      drawSwing(ctx, state, playerX, playerY);
+      if (frame) blit(ctx, frame, playerX - frame.w / 2, py - frame.h + 2);
+      drawSwing(ctx, state, playerX, py);
     };
 
     for (const d of drawables) {
-      if (!playerDrawn && d.k > state.player.x + state.player.y) drawPlayer();
+      if (!playerDrawn && d.k > state.player.x + state.player.y + (state.player.pz ?? 0) * 6) drawPlayer();
       if (d.p) {
         const p = d.p;
         const ox = isoX(p.x, p.y);

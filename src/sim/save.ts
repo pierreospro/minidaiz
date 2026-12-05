@@ -24,7 +24,7 @@ export interface SaveV11 {
   ticks: number;
   clock: number;
   day: number;
-  player: { x: number; y: number; dir: Dir; anim: number; hp: number; wounds?: Wound[] };
+  player: { x: number; y: number; dir: Dir; anim: number; hp: number; wounds?: Wound[]; pz?: number };
   kills: number;
   xp: number;
   vitals: { food: number; water: number; warmth: number; stamina: number; bleeding: number; infection: number };
@@ -68,7 +68,15 @@ export function serialize(s: GameState, w: World): string {
     ticks: s.ticks,
     clock: s.clock,
     day: s.day,
-    player: { x: s.player.x, y: s.player.y, dir: s.player.dir, anim: s.player.anim, hp: s.player.hp, wounds: s.player.wounds.map((w) => ({ ...w })) },
+    player: {
+      x: s.player.x,
+      y: s.player.y,
+      dir: s.player.dir,
+      anim: s.player.anim,
+      hp: s.player.hp,
+      pz: s.player.pz ?? 0,
+      wounds: s.player.wounds.map((w) => ({ ...w })),
+    },
     kills: s.kills,
     xp: s.xp,
     vitals: {
@@ -261,7 +269,7 @@ function readSlot(raw: unknown, weapons: SaveV11["weapons"]): number {
   return first >= 0 ? first : 0;
 }
 
-const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator", "wall", "door", "floor"]);
+const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator", "wall", "door", "floor", "stairs"]);
 
 function readStructures(raw: unknown): SaveV11["structures"] {
   if (!Array.isArray(raw)) return [];
@@ -505,6 +513,13 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
   s.xp = sv.xp;
   syncProgression(s);
   s.player.hp = Math.min(s.player.maxHp, Math.max(1, sv.player.hp));
+  const wantsUp = sv.player.pz === 1;
+  const floorUp = wantsUp && s.structures.some(
+    (st) => st.kind === "floor" && (st.z ?? 0) === 1 && st.support !== 0
+      && Math.abs(st.x - sv.player.x) <= 7 && Math.abs(st.y - sv.player.y) <= 7,
+  );
+  s.player.pz = floorUp ? 1 : 0;
+  s.player.stairsId = 0;
   s.player.wounds = (sv.player.wounds ?? []).map((w) => ({ ...w }));
   if (s.player.wounds.length === 0 && sv.vitals.bleeding > 0) {
     s.player.wounds.push({ zone: 1, sev: Math.min(3, Math.round(sv.vitals.bleeding)), tourniquet: 0 });
