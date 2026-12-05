@@ -79,6 +79,20 @@
       #questbtn:disabled { opacity: 0.4; cursor: default; }
       #build { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.62); z-index: 6; pointer-events: auto; }
       #build.show { display: grid; }
+      #craft { position: absolute; inset: 0; display: none; place-items: center; background: rgba(7,10,9,0.66); z-index: 6; pointer-events: auto; }
+      #craft.show { display: grid; }
+      #craftsheet { width: min(470px, 93vw); max-height: min(86vh, 680px); overflow-y: auto; background: rgba(13,17,16,0.97); border: 1px solid rgba(232,226,212,0.22); border-radius: 12px; padding: 14px 16px; box-shadow: 0 20px 64px rgba(0,0,0,0.56); }
+      #craftsheet h2 { margin: 0 0 2px; font-size: 15px; letter-spacing: 0.04em; color: #ece6d8; }
+      #craftsheet .sub { font-size: 10px; color: rgba(236,230,216,0.55); margin-bottom: 10px; }
+      #craftstation { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+      #craftstation .st { font-size: 9.5px; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(232,226,212,0.2); color: rgba(236,230,216,0.5); }
+      #craftstation .st.on { border-color: rgba(226,190,92,0.75); color: #f3e6c4; background: rgba(226,190,92,0.14); }
+      .craft-head { font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(236,230,216,0.38); margin: 10px 0 5px; }
+      .craft-row { display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 7px; border: 1px solid rgba(232,226,212,0.12); background: rgba(232,226,212,0.04); margin-bottom: 6px; text-align: left; width: 100%; color: inherit; font: inherit; cursor: pointer; }
+      .craft-row:disabled { opacity: 0.5; cursor: default; }
+      .craft-row .cn { font-size: 12px; color: #ece6d8; }
+      .craft-row .cr { font-size: 9.5px; color: rgba(236,230,216,0.6); }
+      .craft-row .cb { margin-left: auto; font-size: 9px; color: #f0c463; text-align: right; }
       #buildsheet { width: min(430px, 92vw); background: rgba(13,17,16,0.96); border: 1px solid rgba(232,226,212,0.22); border-radius: 10px; padding: 14px 16px; box-shadow: 0 18px 60px rgba(0,0,0,0.5); }
       #buildlevel { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; }
       #buildlevel .lvl-label { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(236,230,216,0.5); }
@@ -572,6 +586,7 @@
           <button id="bandagebtn" type="button">Bandage</button>
           <button id="medsbtn" type="button">Meds</button>
           <button id="buildbtn" type="button">Build</button>
+          <button id="craftbtn" type="button">Craft</button>
           <button id="reloadbtn" type="button">Reload</button>
           <button id="drivebtn" type="button">Drive</button>
           <button id="bagbtn" type="button">Bag</button>
@@ -658,6 +673,14 @@
           <div id="buildlist"></div>
         </div>
       </div>
+      <div id="craft">
+        <div id="craftsheet">
+          <h2>Craft</h2>
+          <div class="sub">K or Esc to close &middot; hands, fire and workbench</div>
+          <div id="craftstation"></div>
+          <div id="craftlist"></div>
+        </div>
+      </div>
       <div id="help">
         <div id="helpsheet" role="dialog" aria-modal="true" aria-labelledby="helptitle">
           <div id="helphead">
@@ -671,7 +694,7 @@
             <div class="help-sec">
               <h3>Controls</h3>
               <p><kbd>WASD</kbd> move &middot; <kbd>Shift</kbd> sprint &middot; <kbd>Space</kbd> or click fire &middot; <kbd>J</kbd> melee &middot; <kbd>R</kbd> reload &middot; <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> guns</p>
-              <p><kbd>E</kbd> interact &middot; <kbd>I</kbd> bag &middot; <kbd>Z</kbd> eat &middot; <kbd>X</kbd> drink &middot; <kbd>C</kbd> bandage &middot; <kbd>V</kbd> meds &middot; <kbd>B</kbd> build &middot; <kbd>T</kbd> drive</p>
+              <p><kbd>E</kbd> interact &middot; <kbd>I</kbd> bag &middot; <kbd>Z</kbd> eat &middot; <kbd>X</kbd> drink &middot; <kbd>C</kbd> bandage &middot; <kbd>V</kbd> meds &middot; <kbd>B</kbd> build &middot; <kbd>K</kbd> craft &middot; <kbd>T</kbd> drive</p>
               <p><kbd>P</kbd> map &middot; <kbd>H</kbd> help &middot; <kbd>L</kbd> flashlight &middot; <kbd>M</kbd> mute &middot; <kbd>Esc</kbd> close menus</p>
               <p>On a phone: left thumb walks, right thumb aims and fires, Action does whatever the prompt says.</p>
             </div>

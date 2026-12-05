@@ -12,7 +12,8 @@ export type BuildKind =
   | "wall"
   | "door"
   | "floor"
-  | "stairs";
+  | "stairs"
+  | "bench";
 
 export interface BuildDef {
   kind: BuildKind;
@@ -31,6 +32,7 @@ export const BUILDS: BuildDef[] = [
   { kind: "door", name: "Door", desc: "Wall with a door you can open and close.", cost: { wood: 5, scrap: 2 }, hp: 180 },
   { kind: "floor", name: "Floor", desc: "Foundation slab. Walls stand on it.", cost: { wood: 4 }, hp: 160 },
   { kind: "stairs", name: "Stairs", desc: "Walk on to reach an upper floor.", cost: { wood: 6, scrap: 2 }, hp: 150 },
+  { kind: "bench", name: "Workbench", desc: "Stand at it to craft tools, ammo and gear.", cost: { wood: 8, scrap: 4 }, hp: 120 },
 ];
 
 export const BUILD_BY_KIND: Record<BuildKind, BuildDef> = {
@@ -42,6 +44,7 @@ export const BUILD_BY_KIND: Record<BuildKind, BuildDef> = {
   door: BUILDS[5]!,
   floor: BUILDS[6]!,
   stairs: BUILDS[7]!,
+  bench: BUILDS[8]!,
 };
 
 /** Structures that occupy a full tile and stop movement. */

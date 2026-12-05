@@ -62,7 +62,7 @@ function outOfTown(s: { player: { x: number; y: number } }, w: ReturnType<typeof
     }
   }
 }
-import { canCraft, craft } from "../src/sim/craft";
+import { RECIPES, blockReason, canCraft, craft } from "../src/sim/craft";
 import { BIOME } from "../src/sim/biomes";
 import { ITEMS, rollLoot, type ContainerKind } from "../src/sim/loot";
 import {
@@ -1876,5 +1876,95 @@ describe("town start", () => {
     for (let i = 0; i < 40; i++) step(s, w, emptyInput());
     const after = Math.hypot(z.x - town.x, z.y - town.y);
     expect(after).toBeGreaterThan(before);
+  });
+});
+
+describe("crafting stations", () => {
+  it("refuses bench recipes until a workbench is beside you", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.inventory.scrap = 6;
+    s.inventory.fuel = 3;
+    s.inventory.knife = 1;
+    expect(canCraft(s, "pistolAmmo", w)).toBe(false);
+    expect(blockReason(s, w, "pistolAmmo")).toMatch(/workbench/i);
+    s.structures.push({
+      id: 900,
+      kind: "bench",
+      x: s.player.x + 20,
+      y: s.player.y,
+      hp: 120,
+      fuel: 0,
+      growth: 0,
+      done: true,
+      z: 0,
+      open: false,
+      support: 1,
+      noSupportT: 0,
+    });
+    expect(blockReason(s, w, "pistolAmmo")).toBe("");
+    const before = s.inventory.pistolAmmo ?? 0;
+    expect(craft(s, "pistolAmmo", w)).toBe(true);
+    expect(s.inventory.pistolAmmo).toBe(before + 12);
+    expect(s.inventory.scrap).toBe(4);
+    expect(s.inventory.fuel).toBe(2);
+  });
+
+  it("gates tool recipes on carrying the knife", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.inventory.scrap = 8;
+    s.inventory.electricalParts = 3;
+    s.inventory.ductTape = 2;
+    s.structures.push({
+      id: 901,
+      kind: "bench",
+      x: s.player.x + 18,
+      y: s.player.y,
+      hp: 120,
+      fuel: 0,
+      growth: 0,
+      done: true,
+      z: 0,
+      open: false,
+      support: 1,
+      noSupportT: 0,
+    });
+    expect(blockReason(s, w, "scope")).toMatch(/knife/i);
+    s.inventory.knife = 1;
+    expect(blockReason(s, w, "scope")).toBe("");
+    expect(craft(s, "scope", w)).toBe(true);
+    expect(s.inventory.scope).toBe(1);
+    expect(s.inventory.knife).toBe(1);
+  });
+
+  it("cooks meat only beside a fire", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.inventory.rawMeat = 2;
+    expect(blockReason(s, w, "cookedMeat")).toMatch(/fire/i);
+    s.structures.push({
+      id: 902,
+      kind: "campfire",
+      x: s.player.x + 16,
+      y: s.player.y,
+      hp: 60,
+      fuel: 80,
+      growth: 0,
+      done: true,
+      z: 0,
+      open: false,
+      support: 1,
+      noSupportT: 0,
+    });
+    expect(blockReason(s, w, "cookedMeat")).toBe("");
+    expect(craft(s, "cookedMeat", w)).toBe(true);
+    expect(s.inventory.cookedMeat).toBe(1);
+    expect(s.inventory.rawMeat).toBe(1);
+  });
+
+  it("lists a full recipe book across three stations", () => {
+    expect(RECIPES.length).toBeGreaterThanOrEqual(12);
+    expect(new Set(RECIPES.map((r) => r.station)).size).toBe(3);
   });
 });

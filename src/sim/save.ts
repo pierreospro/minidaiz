@@ -292,7 +292,7 @@ function readSlot(raw: unknown, weapons: SaveV11["weapons"]): number {
   return first >= 0 ? first : 0;
 }
 
-const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator", "wall", "door", "floor", "stairs"]);
+const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator", "wall", "door", "floor", "stairs", "bench"]);
 
 function readStructures(raw: unknown): SaveV11["structures"] {
   if (!Array.isArray(raw)) return [];

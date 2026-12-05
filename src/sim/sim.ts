@@ -195,7 +195,8 @@ export interface Structure {
     | "wall"
     | "door"
     | "floor"
-    | "stairs";
+    | "stairs"
+    | "bench";
   x: number;
   y: number;
   hp: number;

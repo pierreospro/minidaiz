@@ -704,6 +704,38 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       drawFire(ctx, ox, oy - 3, elapsed);
       return;
     }
+    if (st.kind === "bench") {
+      const hurt = Math.max(0, 1 - st.hp / 120);
+      // legs
+      ctx.fillStyle = hurt > 0.5 ? "#4a3524" : "#5b4129";
+      ctx.fillRect(ox - 13, oy - 14, 3.5, 15);
+      ctx.fillRect(ox + 10, oy - 14, 3.5, 15);
+      ctx.fillRect(ox - 11, oy - 9, 22, 2.5);
+      // top slab
+      const top = ctx.createLinearGradient(0, oy - 24, 0, oy - 14);
+      top.addColorStop(0, hurt > 0.5 ? "#8a6642" : "#a67c4e");
+      top.addColorStop(1, hurt > 0.5 ? "#6d4d30" : "#8a6440");
+      ctx.fillStyle = top;
+      ctx.beginPath();
+      ctx.roundRect(ox - 17, oy - 25, 34, 8, 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(40,26,14,0.35)";
+      for (let i = 0; i < 3; i++) ctx.fillRect(ox - 15 + i * 11, oy - 24, 1, 6);
+      // vice + tools on the bench
+      ctx.fillStyle = "#5d666b";
+      ctx.fillRect(ox + 8, oy - 29, 6, 5);
+      ctx.fillStyle = "#3f474b";
+      ctx.fillRect(ox + 9, oy - 31, 4, 3);
+      ctx.strokeStyle = "#c8ccce";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ox - 12, oy - 20);
+      ctx.lineTo(ox - 6, oy - 27);
+      ctx.stroke();
+      ctx.fillStyle = "#8c6a3e";
+      ctx.fillRect(ox - 15, oy - 20, 4, 1.6);
+      return;
+    }
     if (st.kind === "barricade") {
       const damage = Math.max(0, 1 - st.hp / 140);
       ctx.fillStyle = "#6d4c2f";

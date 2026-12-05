@@ -99,6 +99,7 @@ import {
   repairStructure,
   structureMaxHp,
   toggleDoor,
+  type BuildKind,
 } from "../sim/base";
 import {
   ATTACHMENT_NAME,
@@ -114,7 +115,7 @@ import {
 import { CONTAINER_NAME, ITEMS, itemName, type ItemKind, type LootStack } from "../sim/loot";
 import { PERKS, carryBonus, levelForXp, xpProgress } from "../sim/progression";
 import { CATEGORY_LABEL, isMeleeItem, isWearable, itemCategory, itemTier } from "../sim/loot";
-import { canCraft, craft } from "../sim/craft";
+import { RECIPES, STATION_LABEL, blockReason, canCraft, craft, stationReady } from "../sim/craft";
 import {
   EQUIP_SLOTS,
   SLOT_LABEL,
@@ -208,8 +209,12 @@ const wAmmoEl = document.getElementById("wammo");
 const wSymEls = Array.from(document.querySelectorAll<HTMLElement>("#wsyms .wslot"));
 const resEl = document.getElementById("res");
 const buildEl = document.getElementById("build");
+const craftEl = document.getElementById("craft");
+const craftListEl = document.getElementById("craftlist");
+const craftStationEl = document.getElementById("craftstation");
 const buildListEl = document.getElementById("buildlist");
 const buildBtn = document.getElementById("buildbtn") as HTMLButtonElement | null;
+const craftBtn = document.getElementById("craftbtn") as HTMLButtonElement | null;
 const vehEl = document.getElementById("veh");
 const reloadBtn = document.getElementById("reloadbtn") as HTMLButtonElement | null;
 const driveBtn = document.getElementById("drivebtn") as HTMLButtonElement | null;
@@ -480,6 +485,7 @@ function start(ctx: CanvasRenderingContext2D): void {
         : "";
     }
     if (buildOpen) refreshBuildList();
+    if (craftOpen) refreshCraftList();
   }
 
   let buildOpen = false;
@@ -600,6 +606,83 @@ function start(ctx: CanvasRenderingContext2D): void {
     buildEl.classList.toggle("show", buildOpen);
     if (buildOpen) refreshBuildList();
   }
+
+  let craftOpen = false;
+
+  function refreshCraftList(): void {
+    if (!craftListEl) return;
+    craftListEl.textContent = "";
+    if (craftStationEl) {
+      craftStationEl.textContent = "";
+      for (const st of ["hand", "campfire", "bench"] as const) {
+        const chip = document.createElement("span");
+        chip.className = `st${stationReady(state, world, st) ? " on" : ""}`;
+        chip.textContent = STATION_LABEL[st];
+        craftStationEl.appendChild(chip);
+      }
+    }
+    for (const station of ["hand", "campfire", "bench"] as const) {
+      const rows = RECIPES.filter((r) => r.station === station);
+      if (rows.length === 0) continue;
+      const head = document.createElement("div");
+      head.className = "craft-head";
+      head.textContent = STATION_LABEL[station];
+      craftListEl.appendChild(head);
+      for (const r of rows) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "craft-row";
+        const reason = blockReason(state, world, r.id);
+        row.disabled = reason !== "";
+        const left = document.createElement("span");
+        const name = document.createElement("div");
+        name.className = "cn";
+        name.textContent = r.label;
+        const need = document.createElement("div");
+        need.className = "cr";
+        need.textContent = r.need
+          .map(([id, n]) => `${n}x ${itemName(id)} (${state.inventory[id] ?? 0})`)
+          .join(" + ")
+          .concat((r.tools ?? []).length ? ` + ${(r.tools ?? []).map((t) => itemName(t)).join(", ")}` : "");
+        left.append(name, need);
+        const why = document.createElement("span");
+        why.className = "cb";
+        why.textContent = reason || `+${r.xp} xp`;
+        row.append(left, why);
+        row.addEventListener("click", () => {
+          if (craft(state, r.id, world)) {
+            refreshCraftList();
+            refreshHud();
+            save();
+          } else {
+            showToast(blockReason(state, world, r.id) || "Cannot craft that");
+          }
+        });
+        craftListEl.appendChild(row);
+      }
+    }
+  }
+
+  function toggleCraft(open = !craftOpen): void {
+    if (open) input.reset();
+    craftOpen = open;
+    if (craftOpen && inventoryOpen) toggleInventory(false);
+    if (craftOpen && moreOpen) toggleMore(false);
+    if (craftOpen && buildOpen) toggleBuild(false);
+    if (craftOpen && lootOpen) closeLoot();
+    if (!craftEl) return;
+    craftEl.classList.toggle("show", craftOpen);
+    if (craftOpen) refreshCraftList();
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "k" || e.key === "K") {
+      e.preventDefault();
+      toggleCraft();
+    } else if (e.key === "Escape" && craftOpen) {
+      toggleCraft(false);
+    }
+  });
 
   let buildLevel = 0;
 
@@ -1235,6 +1318,13 @@ function start(ctx: CanvasRenderingContext2D): void {
     buildBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       openBuild();
+    });
+  }
+  if (craftBtn) {
+    craftBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      toggleMore(false);
+      toggleCraft(true);
     });
   }
   if (bagBtn) {
@@ -2009,7 +2099,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       fire() {
         input.triggerAttack();
       },
-      build(kind: "campfire" | "barricade" | "spikes" | "crop" | "wall" | "door" | "floor") {
+      build(kind: BuildKind) {
         const ok = placeStructure(state, world, kind, undefined, undefined, buildLevel);
         afterUse();
         return ok;
@@ -2214,7 +2304,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (input.consumeInteract()) tryInteract();
     if (input.consumeHeal()) tryHeal();
     let steps = 0;
-    const menuOpen = buildOpen || tradeOpen || inventoryOpen || moreOpen || lootOpen || helpOpen || mapOpen;
+    const menuOpen = buildOpen || craftOpen || tradeOpen || inventoryOpen || moreOpen || lootOpen || helpOpen || mapOpen;
     if (menuOpen) acc = 0;
     while (acc >= SIM_DT && steps < 8 && !state.dead && !menuOpen) {
       if (state.camper.inside) stepCamper(state, inp);
