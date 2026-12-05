@@ -1,10 +1,10 @@
-import { blockedAt, nearbyPropIndices, TILE, WORLD_PX, type Prop, type World } from "./world";
+import { G, blockedAt, nearbyPropIndices, TILE, WORLD_PX, tileAt, type Prop, type World } from "./world";
 import type { GameState, Structure } from "./sim";
 import { itemName } from "./loot";
 import { carryBonus, gainXp, levelForXp } from "./progression";
 import { capacityOf, carriedSize, itemSize } from "./equipment";
 
-export type BuildKind = "campfire" | "barricade" | "spikes" | "crop";
+export type BuildKind = "campfire" | "barricade" | "spikes" | "crop" | "wall" | "door" | "floor";
 
 export interface BuildDef {
   kind: BuildKind;
@@ -19,6 +19,9 @@ export const BUILDS: BuildDef[] = [
   { kind: "barricade", name: "Barricade", desc: "Blocks infected. They tear it down.", cost: { wood: 8 }, hp: 140 },
   { kind: "spikes", name: "Spike Trap", desc: "Hurts infected that step on it.", cost: { wood: 4, scrap: 4 }, hp: 90 },
   { kind: "crop", name: "Crop Plot", desc: "Grows berries over a few minutes.", cost: { wood: 4, scrap: 1 }, hp: 40 },
+  { kind: "wall", name: "Wall", desc: "A solid wall on one tile. Blocks infected and sight.", cost: { wood: 6 }, hp: 220 },
+  { kind: "door", name: "Door", desc: "Wall with a door you can open and close.", cost: { wood: 5, scrap: 2 }, hp: 180 },
+  { kind: "floor", name: "Floor", desc: "Foundation slab. Walls stand on it.", cost: { wood: 4 }, hp: 160 },
 ];
 
 export const BUILD_BY_KIND: Record<BuildKind, BuildDef> = {
@@ -26,7 +29,38 @@ export const BUILD_BY_KIND: Record<BuildKind, BuildDef> = {
   barricade: BUILDS[1]!,
   spikes: BUILDS[2]!,
   crop: BUILDS[3]!,
+  wall: BUILDS[4]!,
+  door: BUILDS[5]!,
+  floor: BUILDS[6]!,
 };
+
+/** Structures that occupy a full tile and stop movement. */
+export function isSolid(kind: string, st?: Structure): boolean {
+  if (kind === "wall") return true;
+  if (kind === "door") return !st?.open;
+  return false;
+}
+
+/** True when a wall/door tile covers this world point. */
+export function blockedByStructure(s: GameState, x: number, y: number): boolean {
+  const half = TILE / 2 - 1;
+  for (const st of s.structures) {
+    if (!isSolid(st.kind, st)) continue;
+    if (Math.abs(x - st.x) <= half && Math.abs(y - st.y) <= half) return true;
+  }
+  return false;
+}
+
+/** Toggle a door if the player is next to it. Returns the new state. */
+export function toggleDoor(s: GameState, st: Structure): boolean | null {
+  if (st.kind !== "door") return null;
+  const dx = st.x - s.player.x;
+  const dy = st.y - s.player.y;
+  if (dx * dx + dy * dy > 42 * 42) return null;
+  st.open = !st.open;
+  s.notices.push(st.open ? "Door opened" : "Door closed");
+  return st.open;
+}
 
 export function canAfford(s: GameState, kind: BuildKind): boolean {
   const def = BUILD_BY_KIND[kind];
@@ -42,33 +76,66 @@ export function costString(kind: BuildKind): string {
     .join(", ");
 }
 
-export function placeSpot(s: GameState): { x: number; y: number } {
+/** The tile in front of the player, snapped to the build grid. */
+export function placeSpot(
+  s: GameState,
+  aimX?: number,
+  aimY?: number,
+): { x: number; y: number; tx: number; ty: number } {
   const p = s.player;
-  const fx = p.dir === 2 ? 1 : p.dir === 3 ? -1 : 0;
-  const fy = p.dir === 0 ? 1 : p.dir === 1 ? -1 : 0;
-  return { x: p.x + fx * 26, y: p.y + fy * 26 };
+  let wx = aimX;
+  let wy = aimY;
+  if (wx === undefined || wy === undefined) {
+    const fx = p.dir === 2 ? 1 : p.dir === 3 ? -1 : 0;
+    const fy = p.dir === 0 ? 1 : p.dir === 1 ? -1 : 0;
+    wx = p.x + fx * TILE;
+    wy = p.y + fy * TILE;
+  }
+  const tx = Math.max(1, Math.min(WORLD_PX / TILE - 2, Math.floor(wx / TILE)));
+  const ty = Math.max(1, Math.min(WORLD_PX / TILE - 2, Math.floor(wy / TILE)));
+  return { x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2, tx, ty };
 }
 
-export function canPlace(s: GameState, w: World, kind: BuildKind): { ok: boolean; reason: string; x: number; y: number } {
-  const spot = placeSpot(s);
+export function canPlace(
+  s: GameState,
+  w: World,
+  kind: BuildKind,
+  aimX?: number,
+  aimY?: number,
+): { ok: boolean; reason: string; x: number; y: number; tx: number; ty: number } {
+  const spot = placeSpot(s, aimX, aimY);
+  const buildable = kind === "wall" || kind === "door" || kind === "floor";
   if (!canAfford(s, kind)) return { ok: false, reason: `Need ${costString(kind)}`, ...spot };
-  if (spot.x < TILE || spot.y < TILE || spot.x > WORLD_PX - TILE || spot.y > WORLD_PX - TILE) {
-    return { ok: false, reason: "Too close to the edge", ...spot };
+  if (buildable) {
+    const t = tileAt(w, spot.tx, spot.ty);
+    if (t === G.Water || t === G.Deep) return { ok: false, reason: "Not on water", ...spot };
+    if (t === G.Wall) return { ok: false, reason: "Blocked ground", ...spot };
+  } else if (blockedAt(w, spot.x, spot.y)) {
+    return { ok: false, reason: "Blocked ground", ...spot };
   }
-  if (blockedAt(w, spot.x, spot.y)) return { ok: false, reason: "Blocked ground", ...spot };
   for (const st of s.structures) {
+    if (st.kind === "wall" || st.kind === "door" || st.kind === "floor") {
+      const same = Math.abs(st.x - spot.x) < TILE && Math.abs(st.y - spot.y) < TILE;
+      if (!same) continue;
+      // a floor and one wall piece may share a tile (wall stands on the slab)
+      const stackable =
+        (st.kind === "floor" && kind !== "floor") ||
+        (kind === "floor" && (st.kind === "wall" || st.kind === "door"));
+      if (stackable) continue;
+      return { ok: false, reason: "Tile already built on", ...spot };
+    }
     const dx = st.x - spot.x;
     const dy = st.y - spot.y;
-    if (dx * dx + dy * dy < 22 * 22) return { ok: false, reason: "Too close to another structure", ...spot };
+    if (dx * dx + dy * dy < 20 * 20) return { ok: false, reason: "Too close to another structure", ...spot };
   }
   const pdx = spot.x - s.player.x;
   const pdy = spot.y - s.player.y;
-  if (pdx * pdx + pdy * pdy < 14 * 14) return { ok: false, reason: "Step back", ...spot };
+  if (pdx * pdx + pdy * pdy < (TILE - 2) * (TILE - 2)) return { ok: false, reason: "Step back", ...spot };
   return { ok: true, reason: "", ...spot };
 }
 
-export function build(s: GameState, w: World, kind: BuildKind): boolean {
-  const check = canPlace(s, w, kind);
+export function build(s: GameState, w: World, kind: BuildKind, aimX?: number, aimY?: number): boolean {
+  const check = canPlace(s, w, kind, aimX, aimY);
   if (!check.ok) {
     s.notices.push(check.reason);
     return false;
@@ -89,6 +156,9 @@ export function build(s: GameState, w: World, kind: BuildKind): boolean {
     fuel: kind === "campfire" ? 100 : 0,
     growth: 0,
     done: false,
+    z: 0,
+    open: false,
+    support: 1,
   });
   gainXp(s, 8);
   s.notices.push(`Built ${def.name.toLowerCase()}`);
@@ -167,6 +237,20 @@ export function harvestCrop(s: GameState, st: Structure): boolean {
   return true;
 }
 
+export function nearestStructureKind(s: GameState, kind: BuildKind, radius: number): Structure | null {
+  let best: Structure | null = null;
+  let bestD = radius * radius;
+  for (const st of s.structures) {
+    if (st.kind !== kind) continue;
+    const d = (st.x - s.player.x) ** 2 + (st.y - s.player.y) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = st;
+    }
+  }
+  return best;
+}
+
 export function nearestCrop(s: GameState): Structure | null {
   for (const st of s.structures) {
     if (st.kind !== "crop") continue;
@@ -181,17 +265,18 @@ export function updateStructures(s: GameState, w: World, dt: number): void {
   for (const st of s.structures) {
     if (st.done) continue;
     if (st.kind === "crop") st.growth = Math.min(1, st.growth + dt / 240);
-    if (st.kind === "barricade") {
+    if (st.kind === "barricade" || st.kind === "wall" || st.kind === "door") {
+      const reach = st.kind === "barricade" ? 20 : 15;
       for (const z of s.zombies) {
         if (z.dead) continue;
         const dx = z.x - st.x;
         const dy = z.y - st.y;
         const d2 = dx * dx + dy * dy;
-        if (d2 < 20 * 20 && d2 > 0.01) {
+        if (d2 < reach * reach && d2 > 0.01) {
           const d = Math.sqrt(d2);
-          z.x = st.x + (dx / d) * 20;
-          z.y = st.y + (dy / d) * 20;
-          st.hp -= 5 * dt;
+          z.x = st.x + (dx / d) * reach;
+          z.y = st.y + (dy / d) * reach;
+          st.hp -= (st.kind === "barricade" ? 5 : 7) * dt;
         }
       }
     }

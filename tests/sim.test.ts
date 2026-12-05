@@ -19,6 +19,7 @@ import {
   CAMPER,
   SIM_DT,
   step,
+  solidAt,
   stepCamper,
   storeLoot,
   takeAllLoot,
@@ -60,7 +61,7 @@ import {
   spawnZombie,
   useBandage,
 } from "../src/sim/combat";
-import { build, canAfford, gather, gatherableAt, updateStructures } from "../src/sim/base";
+import { build, canAfford, canPlace, gather, gatherableAt, toggleDoor, updateStructures } from "../src/sim/base";
 import { enterVehicle, exitVehicle, nearestVehicle, refuel, updateVehicle, upgradeVehicle, vehicleNear } from "../src/sim/vehicles";
 import { acceptQuest, claimQuest, recruitDog, trade, updateDog } from "../src/sim/people";
 import { RECRUIT_REP, createVillagers, recruitVillager, reputationLine, talkTo, updateVillagers } from "../src/sim/villagers";
@@ -1543,5 +1544,94 @@ describe("villagers and reputation", () => {
     talkTo(s, v);
     expect(v.line).toBe(before + 1);
     expect(s.notices[s.notices.length - 1]).toContain(v.name);
+  });
+});
+describe("walls, doors and floors", () => {
+  function findFlat(w: ReturnType<typeof generateWorld>): { tx: number; ty: number } {
+    for (let ty = 420; ty < 620; ty++) {
+      for (let tx = 420; tx < 620; tx++) {
+        let ok = true;
+        for (let dy = 0; dy < 3 && ok; dy++) {
+          for (let dx = 0; dx < 3; dx++) {
+            const t = w.tiles[(ty + dy) * WORLD_TILES + (tx + dx)]!;
+            if (t !== G.Grass && t !== G.GrassDark && t !== G.Dirt) {
+              ok = false;
+              break;
+            }
+          }
+        }
+        if (ok) return { tx, ty };
+      }
+    }
+    throw new Error("no flat ground found");
+  }
+
+  it("snaps a wall to the tile in front of the player and blocks it", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    addItem(s, "wood", 40);
+    const { tx, ty } = findFlat(w);
+    s.player.x = tx * TILE + TILE / 2;
+    s.player.y = ty * TILE + TILE / 2;
+    s.player.dir = 2;
+    expect(build(s, w, "wall")).toBe(true);
+    const st = s.structures[s.structures.length - 1]!;
+    expect(st.kind).toBe("wall");
+    expect(st.x).toBe((tx + 1) * TILE + TILE / 2);
+    expect(st.y).toBe(ty * TILE + TILE / 2);
+    expect(st.z).toBe(0);
+    expect(solidAt(s, st.x, st.y)).toBe(true);
+    expect(solidAt(s, st.x, st.y + TILE)).toBe(false);
+    // one structure per tile
+    expect(canPlace(s, w, "wall").ok).toBe(false);
+  });
+
+  it("stops the player walking into a wall", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    addItem(s, "wood", 40);
+    const { tx, ty } = findFlat(w);
+    s.player.x = tx * TILE + TILE / 2;
+    s.player.y = ty * TILE + TILE / 2;
+    s.player.dir = 2;
+    expect(build(s, w, "wall")).toBe(true);
+    const wall = s.structures[s.structures.length - 1]!;
+    const startX = s.player.x;
+    for (let i = 0; i < 90; i++) {
+      step(s, w, { ...emptyInput(), moveX: 1, moveY: 0 });
+    }
+    expect(s.player.x).toBeGreaterThan(startX);
+    expect(s.player.x).toBeLessThan(wall.x);
+  });
+
+  it("opens and closes a door, and opening clears the block", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    addItem(s, "wood", 40);
+    addItem(s, "scrap", 10);
+    const { tx, ty } = findFlat(w);
+    s.player.x = tx * TILE + TILE / 2;
+    s.player.y = ty * TILE + TILE / 2;
+    s.player.dir = 2;
+    expect(build(s, w, "door")).toBe(true);
+    const door = s.structures[s.structures.length - 1]!;
+    expect(solidAt(s, door.x, door.y)).toBe(true);
+    expect(toggleDoor(s, door)).toBe(true);
+    expect(solidAt(s, door.x, door.y)).toBe(false);
+    expect(toggleDoor(s, door)).toBe(false);
+    expect(solidAt(s, door.x, door.y)).toBe(true);
+  });
+
+  it("keeps an open door open across a save", () => {
+    const w = generateWorld(99);
+    const s = createState(w);
+    s.structures.push({ id: 5, kind: "door", x: 300, y: 300, hp: 120, fuel: 0, growth: 0, done: true, z: 0, open: true, support: 1 });
+    const raw = serialize(s, w);
+    const restored = createState(generateWorld(99));
+    const w2 = generateWorld(99);
+    restore(restored, w2, parseSave(raw)!);
+    expect(restored.structures[0]!.kind).toBe("door");
+    expect(restored.structures[0]!.open).toBe(true);
+    expect(serialize(restored, w2)).toBe(raw);
   });
 });

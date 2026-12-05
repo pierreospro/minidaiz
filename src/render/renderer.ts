@@ -439,6 +439,88 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   }
 
   function drawStructure(ctx: Ctx, st: Structure, ox: number, oy: number, elapsed: number): void {
+    if (st.kind === "wall" || st.kind === "door" || st.kind === "floor") {
+      const x0 = st.x - TILE / 2;
+      const y0 = st.y - TILE / 2;
+      const H = st.kind === "floor" ? 2 : 14;
+      const lift = (st.z ?? 0) * 14;
+      const at = (wx: number, wy: number, hh: number): [number, number] => [
+        isoX(wx, wy),
+        isoY(wx, wy) - (lift + hh) * ISO_K,
+      ];
+      const a = at(x0, y0, H);
+      const b = at(x0 + TILE, y0, H);
+      const c = at(x0 + TILE, y0 + TILE, H);
+      const d = at(x0, y0 + TILE, H);
+      const bb = at(x0 + TILE, y0, 0);
+      const cc = at(x0 + TILE, y0 + TILE, 0);
+      const dd = at(x0, y0 + TILE, 0);
+      const hurt = Math.max(0, 1 - st.hp / 220);
+
+      const quad = (pts: [number, number][], fill: string): void => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0]![0], pts[0]![1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i]![0], pts[i]![1]);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      };
+
+      if (st.kind === "floor") {
+        quad([a, b, c, d], hurt > 0.5 ? "#5b4530" : "#6f5334");
+        ctx.strokeStyle = "rgba(38,26,16,0.45)";
+        ctx.lineWidth = 0.7;
+        for (let i = 1; i < 4; i++) {
+          const t = i / 4;
+          const p1 = at(x0 + TILE * t, y0, H);
+          const p2 = at(x0 + TILE * t, y0 + TILE, H);
+          ctx.beginPath();
+          ctx.moveTo(p1[0], p1[1]);
+          ctx.lineTo(p2[0], p2[1]);
+          ctx.stroke();
+        }
+        return;
+      }
+
+      const open = st.kind === "door" && st.open === true;
+      const sideE = hurt > 0.5 ? "#59432c" : "#6d5133";
+      const sideS = hurt > 0.5 ? "#624a31" : "#7a5c38";
+      const topC = hurt > 0.5 ? "#7c6040" : "#93714a";
+      const hOpen = open ? H * 0.55 : H;
+
+      // east + south faces (the two faces the camera can see)
+      quad([at(x0 + TILE, y0, hOpen), at(x0 + TILE, y0 + TILE, hOpen), cc, bb], sideE);
+      quad([at(x0, y0 + TILE, hOpen), at(x0 + TILE, y0 + TILE, hOpen), cc, dd], sideS);
+      // top
+      quad([at(x0, y0, hOpen), at(x0 + TILE, y0, hOpen), at(x0 + TILE, y0 + TILE, hOpen), at(x0, y0 + TILE, hOpen)], topC);
+
+      if (st.kind === "door" && open) {
+        ctx.fillStyle = "#d8b271";
+        const h1 = at(x0 + 2, y0 + TILE - 2, H * 0.5);
+        ctx.fillRect(h1[0] - 1, h1[1] - 3, 2.2, 3);
+      } else if (st.kind === "door") {
+        ctx.strokeStyle = "rgba(28,18,10,0.55)";
+        ctx.lineWidth = 0.8;
+        const mid = at(x0 + TILE * 0.5, y0 + TILE, H * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(mid[0], mid[1] - H * ISO_K * 0.45);
+        ctx.lineTo(mid[0], mid[1] + 1);
+        ctx.stroke();
+        ctx.fillStyle = "#e0c07a";
+        ctx.beginPath();
+        ctx.arc(mid[0] + 2.5, mid[1] - 2, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // chipped edges when damaged
+      if (hurt > 0.45) {
+        ctx.fillStyle = "rgba(24,16,10,0.45)";
+        for (let i = 0; i < 4; i++) {
+          const px = ox - 8 + i * 5;
+          ctx.fillRect(px, oy - 6 - (i % 2) * 4, 3, 2.5);
+        }
+      }
+      return;
+    }
     if (st.kind === "campfire") {
       ctx.fillStyle = "rgba(60,50,44,0.9)";
       for (let i = 0; i < 6; i++) {
@@ -772,7 +854,16 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       } else if (d.z) {
         drawZombieBody(ctx, d.z, isoX(d.z.x, d.z.y), isoY(d.z.x, d.z.y), elapsed);
       } else if (d.st) {
-        drawStructure(ctx, d.st, isoX(d.st.x, d.st.y), isoY(d.st.x, d.st.y), elapsed);
+        const st = d.st;
+        let alpha = 1;
+        if (st.kind === "wall" || st.kind === "door") {
+          const ddx = st.x - state.player.x;
+          const ddy = st.y - state.player.y;
+          if (ddx + ddy > 0 && ddx * ddx + ddy * ddy < 78 * 78) alpha = 0.42;
+        }
+        ctx.globalAlpha = alpha;
+        drawStructure(ctx, st, isoX(st.x, st.y), isoY(st.x, st.y), elapsed);
+        ctx.globalAlpha = 1;
       } else if (d.d) {
         const drop = d.d;
         const ox = isoX(drop.x, drop.y);

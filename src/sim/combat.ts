@@ -15,7 +15,7 @@ import {
 import { armorOf, meleeBonusOf } from "./equipment";
 import { armorBonus, gainXp, gunMul, levelForXp, meleeMul } from "./progression";
 import { gainProficiency, profDamageMul, profLevel, profSpreadMul } from "./proficiency";
-import type { Dir, GameState } from "./sim";
+import { solidAt, type Dir, type GameState } from "./sim";
 
 export const PLAYER_MAX_HP = 100;
 export const MELEE_RANGE = 34;
@@ -262,8 +262,8 @@ function applyHit(
   addParticles(s, z.x, z.y - 8, blood, "blood", z.seed ^ s.ticks);
   const nx = z.x + fx * push;
   const ny = z.y + fy * push;
-  if (!blockedAt(w, nx, z.y)) z.x = nx;
-  if (!blockedAt(w, z.x, ny)) z.y = ny;
+  if (!blockedAt(w, nx, z.y) && !solidAt(s, nx, z.y)) z.x = nx;
+  if (!blockedAt(w, z.x, ny) && !solidAt(s, z.x, ny)) z.y = ny;
   z.x = Math.min(WORLD_PX - 8, Math.max(8, z.x));
   z.y = Math.min(WORLD_PX - 2, Math.max(8, z.y));
 

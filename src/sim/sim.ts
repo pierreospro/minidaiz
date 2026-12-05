@@ -171,13 +171,30 @@ export interface GameState {
 
 export interface Structure {
   id: number;
-  kind: "campfire" | "barricade" | "spikes" | "crop" | "generator";
+  kind: "campfire" | "barricade" | "spikes" | "crop" | "generator" | "wall" | "door" | "floor";
   x: number;
   y: number;
   hp: number;
   fuel: number;
   growth: number;
   done: boolean;
+  /** Storey: 0 = ground. Reserved for upper floors. */
+  z?: number;
+  /** Doors only. */
+  open?: boolean;
+  /** 1 = held up, 0 = unsupported and about to collapse. */
+  support?: number;
+  noSupportT?: number;
+}
+
+/** Walls and closed doors stop movement on their tile. */
+export function solidAt(s: GameState, x: number, y: number): boolean {
+  for (const st of s.structures) {
+    if (st.kind === "wall" || (st.kind === "door" && !st.open)) {
+      if (Math.abs(x - st.x) <= 7 && Math.abs(y - st.y) <= 7) return true;
+    }
+  }
+  return false;
 }
 
 export const emptyInput = (): InputState => ({
@@ -290,8 +307,8 @@ export function step(s: GameState, w: World, inp: InputState): void {
   if (!s.driving && moving) {
     const nx = s.player.x + dx * speed * SIM_DT;
     const ny = s.player.y + dy * speed * SIM_DT;
-    if (!blockedAt(w, nx, s.player.y)) s.player.x = nx;
-    if (!blockedAt(w, s.player.x, ny)) s.player.y = ny;
+    if (!blockedAt(w, nx, s.player.y) && !solidAt(s, nx, s.player.y)) s.player.x = nx;
+    if (!blockedAt(w, s.player.x, ny) && !solidAt(s, s.player.x, ny)) s.player.y = ny;
     if (s.ticks % 9 === 0) {
       if (s.particles.length >= 170) s.particles.shift();
       s.particles.push({

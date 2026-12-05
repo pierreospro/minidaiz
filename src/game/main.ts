@@ -92,6 +92,8 @@ import {
   gatherableAt,
   harvestCrop,
   nearestCrop,
+  nearestStructureKind,
+  toggleDoor,
 } from "../sim/base";
 import {
   ATTACHMENT_NAME,
@@ -1494,6 +1496,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     | { kind: "cook"; label: string; verb: string }
     | { kind: "sleep"; label: string; verb: string }
     | { kind: "gather"; idx: number; label: string; verb: string }
+    | { kind: "door"; id: number; label: string; verb: string }
     | { kind: "harvest"; label: string; verb: string }
     | { kind: "camperEnter"; label: string; verb: string }
     | { kind: "camperExit"; label: string; verb: string }
@@ -1616,6 +1619,15 @@ function start(ctx: CanvasRenderingContext2D): void {
         verb: canJoin ? "Ask" : "Talk",
       };
     }
+    const door = nearestStructureKind(state, "door", 40);
+    if (door) {
+      return {
+        kind: "door",
+        id: door.id,
+        label: door.open ? "Close door" : "Open door",
+        verb: door.open ? "Close" : "Open",
+      };
+    }
     const crop = nearestCrop(state);
     if (crop && crop.growth >= 1) return { kind: "harvest", label: "Harvest berries", verb: "Harvest" };
     if (fireNear(state, world, 52)) {
@@ -1633,6 +1645,19 @@ function start(ctx: CanvasRenderingContext2D): void {
     const target = interactionTarget();
     if (!target) {
       showToast("Nothing to interact with");
+      return;
+    }
+    if (target.kind === "door") {
+      const st = state.structures.find((q) => q.id === target.id);
+      if (!st) {
+        showToast("Door is gone");
+        return;
+      }
+      if (toggleDoor(state, st) === null) {
+        showToast("Step closer");
+        return;
+      }
+      afterUse();
       return;
     }
     if (target.kind === "drop") {
@@ -1914,7 +1939,7 @@ function start(ctx: CanvasRenderingContext2D): void {
       fire() {
         input.triggerAttack();
       },
-      build(kind: "campfire" | "barricade" | "spikes" | "crop") {
+      build(kind: "campfire" | "barricade" | "spikes" | "crop" | "wall" | "door" | "floor") {
         const ok = placeStructure(state, world, kind);
         afterUse();
         return ok;

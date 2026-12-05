@@ -32,7 +32,19 @@ export interface SaveV11 {
   inventory: Array<[string, number]>;
   weapons: Array<{ id: WeaponId; mag: number; condition: number; attachments: AttachmentId[] } | null>;
   slot: number;
-  structures: Array<{ id: number; kind: string; x: number; y: number; hp: number; fuel: number; growth: number; done: boolean }>;
+  structures: Array<{
+    id: number;
+    kind: string;
+    x: number;
+    y: number;
+    hp: number;
+    fuel: number;
+    growth: number;
+    done: boolean;
+    z?: number;
+    open?: boolean;
+    support?: number;
+  }>;
   gathered: Array<[number, number]>;
   vehicle: { x: number; y: number; angle: number; speed: number; fuel: number; hp: number; armor?: number } | null;
   driving: boolean;
@@ -84,6 +96,9 @@ export function serialize(s: GameState, w: World): string {
       fuel: st.fuel,
       growth: st.growth,
       done: st.done,
+      z: st.z ?? 0,
+      open: st.open === true,
+      support: st.support ?? 1,
     })),
     gathered: Object.keys(s.gathered)
       .filter((k) => (s.gathered[Number(k)] ?? 0) > s.ticks)
@@ -246,7 +261,7 @@ function readSlot(raw: unknown, weapons: SaveV11["weapons"]): number {
   return first >= 0 ? first : 0;
 }
 
-const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator"]);
+const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator", "wall", "door", "floor"]);
 
 function readStructures(raw: unknown): SaveV11["structures"] {
   if (!Array.isArray(raw)) return [];
@@ -266,6 +281,9 @@ function readStructures(raw: unknown): SaveV11["structures"] {
       fuel: finite(r.fuel) ? Math.max(0, r.fuel) : 0,
       growth: finite(r.growth) ? Math.max(0, Math.min(1, r.growth)) : 0,
       done: r.done === true,
+      z: finite(r.z) ? Math.max(0, Math.min(1, Math.floor(r.z))) : 0,
+      open: r.open === true,
+      support: finite(r.support) ? (r.support > 0 ? 1 : 0) : 1,
     });
     nextId = Math.max(nextId, out[out.length - 1]!.id + 1);
   }
@@ -515,6 +533,9 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
     fuel: st.fuel,
     growth: st.growth,
     done: st.done,
+    z: st.z ?? 0,
+    open: st.open === true,
+    support: st.support ?? 1,
   }));
   s.gathered = {};
   for (const [i, t] of sv.gathered) s.gathered[i] = t;
