@@ -25,10 +25,14 @@
       canvas { width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
       #hud { position: fixed; inset: 0; pointer-events: none; }
       .panel {
-        background: var(--panel); border: 1px solid var(--line);
-        border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.45;
-        font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
-        backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+        background: linear-gradient(180deg, rgba(23,30,28,0.78), rgba(9,13,12,0.72));
+        border: 1px solid rgba(232,226,212,0.10);
+        border-top-color: rgba(232,226,212,0.20);
+        border-radius: 10px; padding: 8px 11px; font-size: 12px; line-height: 1.45;
+        font-variant-numeric: tabular-nums; letter-spacing: 0.012em;
+        box-shadow: 0 8px 22px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.045);
+        backdrop-filter: blur(7px) saturate(1.15); -webkit-backdrop-filter: blur(7px) saturate(1.15);
+        text-shadow: 0 1px 2px rgba(0,0,0,0.35);
       }
       .panel b { font-weight: 600; color: #f6f0e2; }
       .dim { color: var(--dim); }
@@ -42,13 +46,13 @@
       #vitals { width: 158px; display: flex; flex-direction: column; gap: 3px; padding: 7px 9px; }
       .bar-row { display: flex; gap: 6px; align-items: center; }
       .bar-row .k { font-size: 8.5px; }
-      .bar { flex: 1; height: 6px; border-radius: 4px; background: rgba(232,226,212,0.16); overflow: hidden; }
-      .bar i { display: block; height: 100%; width: 100%; transition: width .18s linear, background .2s linear; }
-      #hpfill { background: #7fae62; }
-      #foodfill { background: #c9a24f; }
-      #waterfill { background: #5f9fb8; }
-      #heatfill { background: #c4774d; }
-      #stamfill { background: #9bb36a; }
+      .bar { flex: 1; height: 6px; border-radius: 4px; background: rgba(6,10,9,0.55); box-shadow: inset 0 1px 2px rgba(0,0,0,0.5); overflow: hidden; }
+      .bar i { display: block; height: 100%; width: 100%; border-radius: 4px; transition: width .18s linear, background .2s linear; box-shadow: 0 0 8px -1px currentColor; }
+      #hpfill { background: linear-gradient(90deg, #6f9e55, #94c273); color: #8fbb6d; }
+      #foodfill { background: linear-gradient(90deg, #b8913f, #ddb75f); color: #d3a94f; }
+      #waterfill { background: linear-gradient(90deg, #4d8ba5, #79bdd6); color: #64a7bf; }
+      #heatfill { background: linear-gradient(90deg, #b06442, #dd9367); color: #c4774d; }
+      #stamfill { background: linear-gradient(90deg, #879e57, #b2ca7d); color: #9bb36a; }
       .bar.xp { height: 4px; }
       #xpfill { background: #f0c463; }
       #hpnum { font-size: 10.5px; font-variant-numeric: tabular-nums; color: #ece6d8; min-width: 19px; text-align: right; }

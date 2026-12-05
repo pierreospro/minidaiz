@@ -1,7 +1,7 @@
 import { createInput } from "./input";
 import { createAudio } from "./audio";
 import { RENDER_SCALE } from "../render/art";
-import { createRenderer, type Camera } from "../render/renderer";
+import { ISO_K, createRenderer, screenToWorld, type Camera } from "../render/renderer";
 import { generateWorld, nearbyPropIndices, WORLD_PX, TILE, biomeAt, walkableNear, type World } from "../sim/world";
 import {
   clockString,
@@ -143,6 +143,10 @@ function viewForViewport(): { w: number; h: number } {
 const initialView = viewForViewport();
 VIEW_W = initialView.w;
 VIEW_H = initialView.h;
+
+// With the isometric camera the visible world diamond is wider than the view rect,
+// so the camera has to stay this far from the map border or the void shows.
+const isoMargin = Math.round((VIEW_W + VIEW_H) / (2 * ISO_K));
 
 function domFactory(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement("canvas");
@@ -342,8 +346,8 @@ function start(ctx: CanvasRenderingContext2D): void {
       ctx.scale(RENDER_SCALE, RENDER_SCALE);
       ctx.imageSmoothingEnabled = true;
       renderer = createRenderer(domFactory, ctx, { w: VIEW_W, h: VIEW_H });
-      cam.x = Math.min(WORLD_PX - VIEW_W, Math.max(0, state.player.x - VIEW_W / 2));
-      cam.y = Math.min(WORLD_PX - VIEW_H, Math.max(0, state.player.y - VIEW_H / 2));
+      cam.x = Math.min(WORLD_PX - VIEW_W - isoMargin, Math.max(isoMargin, state.player.x - VIEW_W / 2));
+      cam.y = Math.min(WORLD_PX - VIEW_H - isoMargin, Math.max(isoMargin, state.player.y - VIEW_H / 2));
     });
   };
   window.addEventListener("resize", resizeView);
@@ -1770,8 +1774,9 @@ function start(ctx: CanvasRenderingContext2D): void {
       if (rect.width <= 0 || rect.height <= 0) return;
       const sx = ((e.clientX - rect.left) / rect.width) * VIEW_W;
       const sy = ((e.clientY - rect.top) / rect.height) * VIEW_H;
-      state.aimX = cam.x + sx;
-      state.aimY = cam.y + sy;
+      const world = screenToWorld(sx, sy, cam.x, cam.y, VIEW_W, VIEW_H);
+      state.aimX = world.x;
+      state.aimY = world.y;
       state.aimActive = true;
     });
   }
@@ -2016,8 +2021,10 @@ function start(ctx: CanvasRenderingContext2D): void {
   });
   setInterval(save, 5000);
 
-  const desiredX = (): number => Math.min(WORLD_PX - VIEW_W, Math.max(0, state.player.x - VIEW_W / 2));
-  const desiredY = (): number => Math.min(WORLD_PX - VIEW_H, Math.max(0, state.player.y - VIEW_H / 2));
+  const desiredX = (): number =>
+    Math.min(WORLD_PX - VIEW_W - isoMargin, Math.max(isoMargin, state.player.x - VIEW_W / 2));
+  const desiredY = (): number =>
+    Math.min(WORLD_PX - VIEW_H - isoMargin, Math.max(isoMargin, state.player.y - VIEW_H / 2));
 
   function updatePrompt(): void {
     const menu = lootOpen || inventoryOpen || buildOpen || tradeOpen || moreOpen || helpOpen || mapOpen;

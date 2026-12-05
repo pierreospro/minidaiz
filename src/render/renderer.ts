@@ -1,5 +1,5 @@
 import { buildArt, type Art, type Ctx, type Factory, type Sprite } from "./art";
-import { hash2 } from "../engine/rng";
+import { fbm, hash2 } from "../engine/rng";
 import { CAMPER, nightAmount, REACH, type DroppedItem, type GameState, type Structure } from "../sim/sim";
 import type { Zombie } from "../sim/combat";
 import { BIOME_INFO, biomeName } from "../sim/biomes";
@@ -7,6 +7,24 @@ import { BUILDING_NAME, G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Co
 import { weatherAt } from "../sim/survival";
 import type { Vehicle } from "../sim/vehicles";
 import { traderPos } from "../sim/people";
+
+// Screen -> world for the isometric camera (mirrors the projection used in render()).
+export function screenToWorld(
+  sx: number,
+  sy: number,
+  camX: number,
+  camY: number,
+  vw: number,
+  vh: number,
+): { x: number; y: number } {
+  const centerX = camX + vw / 2;
+  const centerY = camY + vh / 2;
+  const ox = vw / 2 - (centerX - centerY) * ISO_K;
+  const oy = vh / 2 - ((centerX + centerY) * 0.5) * ISO_K;
+  const u = sx - ox;
+  const v = sy - oy;
+  return { x: (u + 2 * v) / (2 * ISO_K), y: (2 * v - u) / (2 * ISO_K) };
+}
 
 export interface Viewport {
   w: number;
@@ -67,6 +85,30 @@ function blit(ctx: Ctx, s: Sprite | undefined, x: number, y: number): void {
   ctx.drawImage(s.canvas, x, y, s.w, s.h);
 }
 
+// Large-scale ground light/shade variation: kills the flat repeated-tile look.
+// Precomputed once per world at 4-tile blocks, so the per-frame cost is one array read.
+const MOTTLE = [
+  "rgba(18,32,24,0.07)",
+  "rgba(18,32,24,0.04)",
+  null,
+  "rgba(255,238,196,0.03)",
+  "rgba(255,238,196,0.05)",
+] as const;
+export const ISO_K = 1.45; // isometric zoom: 1 world px -> ISO_K on screen
+const MOTTLE_STEP = 2;
+const MOTTLE_N = WORLD_TILES / MOTTLE_STEP;
+
+function buildMottle(seed: number): Uint8Array {
+  const out = new Uint8Array(MOTTLE_N * MOTTLE_N);
+  for (let my = 0; my < MOTTLE_N; my++) {
+    for (let mx = 0; mx < MOTTLE_N; mx++) {
+      const mo = fbm(mx * 0.11, my * 0.11, seed + 404, 2);
+      out[my * MOTTLE_N + mx] = mo < 0.4 ? 0 : mo < 0.46 ? 1 : mo < 0.55 ? 2 : mo < 0.62 ? 3 : 4;
+    }
+  }
+  return out;
+}
+
 function timeTint(clock: number): string | null {
   const h = clock / 60;
   if (h >= 5 && h < 8.5) {
@@ -84,8 +126,16 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   const { w: VW, h: VH } = view;
   const art = buildArt(f);
   const light = f(VW, VH);
+  // Isometric (2:1) projection. Origin is recomputed each frame from the camera.
+  let originX = 0;
+  let originY = 0;
+  const isoX = (wx: number, wy: number): number => (wx - wy) * ISO_K + originX;
+  const isoY = (wx: number, wy: number): number => (wx + wy) * 0.5 * ISO_K + originY;
+  const invX = (sx: number, sy: number): number => (sx - originX + 2 * (sy - originY)) / (2 * ISO_K);
+  const invY = (sx: number, sy: number): number => (2 * (sy - originY) - (sx - originX)) / (2 * ISO_K);
   let vignette: CanvasGradient | null = null;
   let minimap: { world: World; canvas: HTMLCanvasElement } | null = null;
+  let mottle: { world: World; grid: Uint8Array } | null = null;
   let overview: { world: World; canvas: HTMLCanvasElement } | null = null;
 
   function buildMinimap(world: World): HTMLCanvasElement {
@@ -140,10 +190,12 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   }
 
   function drawShadow(ctx: Ctx, x: number, y: number, rx: number): void {
-    const w = rx * 2.9;
-    const h = rx * 1.7;
-    ctx.globalAlpha = 0.5;
-    ctx.drawImage(art.shadow.canvas, x + rx * 0.55 - w / 2, y - 1 + rx * 0.28 - h / 2, w, h);
+    const w = rx * 3.4;
+    const h = rx * 1.15;
+    ctx.globalAlpha = 0.42;
+    ctx.drawImage(art.shadow.canvas, x + rx * 0.45 - w / 2, y + rx * 0.16 - h / 2, w, h);
+    ctx.globalAlpha = 0.22;
+    ctx.drawImage(art.shadow.canvas, x + rx * 0.2 - w * 0.36, y - rx * 0.12 - h * 0.36, w * 0.72, h * 0.72);
     ctx.globalAlpha = 1;
   }
 
@@ -521,14 +573,33 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     const shakeAmt = state.player.hurtT > 0.05 ? Math.min(3.2, state.player.hurtT * 6) : 0;
     const cx = Math.round(cam.x + Math.sin(elapsed * 93) * shakeAmt);
     const cy = Math.round(cam.y + Math.cos(elapsed * 77) * shakeAmt * 0.7);
+    const centerX = cx + VW / 2;
+    const centerY = cy + VH / 2;
+    originX = VW / 2 - (centerX - centerY) * ISO_K;
+    originY = VH / 2 - (centerX + centerY) * 0.5 * ISO_K;
 
-    const tx0 = Math.max(0, Math.floor(cx / TILE));
-    const ty0 = Math.max(0, Math.floor(cy / TILE));
-    const tx1 = Math.min(WORLD_TILES - 1, Math.floor((cx + VW) / TILE));
-    const ty1 = Math.min(WORLD_TILES - 1, Math.floor((cy + VH) / TILE));
+    let wxMin = Infinity, wyMin = Infinity, wxMax = -Infinity, wyMax = -Infinity;
+    for (const [sx, sy] of [[0, 0], [VW, 0], [0, VH], [VW, VH]] as const) {
+      const wx = invX(sx, sy);
+      const wy = invY(sx, sy);
+      if (wx < wxMin) wxMin = wx;
+      if (wx > wxMax) wxMax = wx;
+      if (wy < wyMin) wyMin = wy;
+      if (wy > wyMax) wyMax = wy;
+    }
+    const tx0 = Math.max(0, Math.floor(wxMin / TILE) - 2);
+    const ty0 = Math.max(0, Math.floor(wyMin / TILE) - 2);
+    const tx1 = Math.min(WORLD_TILES - 1, Math.floor(wxMax / TILE) + 2);
+    const ty1 = Math.min(WORLD_TILES - 1, Math.floor(wyMax / TILE) + 2);
 
-    ctx.fillStyle = "#22301c";
+    ctx.fillStyle = "#0d1210";
     ctx.fillRect(0, 0, VW, VH);
+
+    if (!mottle || mottle.world !== world) mottle = { world, grid: buildMottle(world.seed) };
+    const mottleGrid = mottle.grid;
+
+    ctx.save();
+    ctx.transform(ISO_K, ISO_K / 2, -ISO_K, ISO_K / 2, originX, originY);
 
     for (let ty = ty0; ty <= ty1; ty++) {
       for (let tx = tx0; tx <= tx1; tx++) {
@@ -536,8 +607,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         const set = art.ground[t];
         if (!set) continue;
         const v = Math.floor(hash2(tx, ty, world.seed + 11) * set.length);
-        const px = tx * TILE - cx;
-        const py = ty * TILE - cy;
+        const px = tx * TILE;
+        const py = ty * TILE;
         blit(ctx, set[Math.min(set.length - 1, v)], px, py);
 
         const right = tileAt(world, tx + 1, ty);
@@ -555,6 +626,13 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
             ctx.fillStyle = info.tint;
             ctx.fillRect(px, py, TILE, TILE);
           }
+          if (t !== G.Water) {
+            const mc = MOTTLE[mottleGrid[((ty >> 1) * MOTTLE_N) + (tx >> 1)] as 0 | 1 | 2 | 3 | 4];
+            if (mc) {
+              ctx.fillStyle = mc;
+              ctx.fillRect(px, py, TILE, TILE);
+            }
+          }
         }
       }
     }
@@ -567,7 +645,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         if (t === G.Water || t === G.Deep || t === G.Wall) continue;
         const di = Math.floor(hash2(tx, ty, world.seed + 97) * art.decals.length);
         const d = art.decals[Math.min(art.decals.length - 1, di)];
-        if (d) blit(ctx, d, tx * TILE - cx + Math.floor(hash2(tx, ty, 5) * 5), ty * TILE - cy + Math.floor(hash2(tx, ty, 9) * 5));
+        if (d) blit(ctx, d, tx * TILE + Math.floor(hash2(tx, ty, 5) * 5), ty * TILE + Math.floor(hash2(tx, ty, 9) * 5));
       }
     }
 
@@ -579,14 +657,16 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         if (wob < 0.2) continue;
         ctx.strokeStyle = `rgba(196,226,232,${(0.06 + wob * 0.07).toFixed(3)})`;
         ctx.lineWidth = 0.9;
-        const px0 = tx * TILE - cx + 3 + wob * 3;
-        const py0 = ty * TILE - cy + 6 + Math.sin(elapsed + tx) * 1.2;
+        const px0 = tx * TILE + 3 + wob * 3;
+        const py0 = ty * TILE + 6 + Math.sin(elapsed + tx) * 1.2;
         ctx.beginPath();
         ctx.moveTo(px0, py0);
         ctx.lineTo(px0 + 6 + wob * 4, py0);
         ctx.stroke();
       }
     }
+
+    ctx.restore();
 
     const weather = weatherAt(state.seed, state.day);
     if (weather === "rain" || weather === "fog") {
@@ -595,14 +675,16 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
 
     const props = world.props;
-    const start = lowerBound(props, cy - 48);
-    const end = lowerBound(props, cy + VH + 24);
-    const playerX = Math.round(state.player.x) - cx;
-    const playerY = Math.round(state.player.y) - cy;
+    const reach = (VW + VH) / ISO_K;
+    const start = lowerBound(props, centerY - reach - 64);
+    const end = lowerBound(props, centerY + reach + 64);
+    const playerX = isoX(state.player.x, state.player.y);
+    const playerY = isoY(state.player.x, state.player.y);
     let playerDrawn = false;
 
     interface Drawable {
       y: number;
+      k: number;
       p?: Prop;
       c?: Container;
       z?: Zombie;
@@ -613,51 +695,51 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     const drawables: Drawable[] = [];
     for (let i = start; i < end; i++) {
       const p = props[i] as Prop;
-      const ox = Math.round(p.x) - cx;
+      const ox = isoX(p.x, p.y);
       if (ox < -60 || ox > VW + 60) continue;
-      drawables.push({ y: p.y, p });
+      drawables.push({ y: p.y, k: p.x + p.y, p });
     }
     for (const c of world.containers) {
-      const oy = Math.round(c.y) - cy;
+      const oy = isoY(c.x, c.y);
       if (oy < -60 || oy > VH + 60) continue;
-      const ox = Math.round(c.x) - cx;
+      const ox = isoX(c.x, c.y);
       if (ox < -60 || ox > VW + 60) continue;
-      drawables.push({ y: c.y, c });
+      drawables.push({ y: c.y, k: c.x + c.y, c });
     }
     for (const z of state.zombies) {
-      const oy = Math.round(z.y) - cy;
+      const oy = isoY(z.x, z.y);
       if (oy < -60 || oy > VH + 60) continue;
-      const ox = Math.round(z.x) - cx;
+      const ox = isoX(z.x, z.y);
       if (ox < -60 || ox > VW + 60) continue;
-      drawables.push({ y: z.y, z });
+      drawables.push({ y: z.y, k: z.x + z.y, z });
     }
     for (const st of state.structures) {
-      const oy = Math.round(st.y) - cy;
+      const oy = isoY(st.x, st.y);
       if (oy < -60 || oy > VH + 60) continue;
-      const ox = Math.round(st.x) - cx;
+      const ox = isoX(st.x, st.y);
       if (ox < -60 || ox > VW + 60) continue;
-      drawables.push({ y: st.y, st });
+      drawables.push({ y: st.y, k: st.x + st.y, st });
     }
     if (state.vehicle && !state.driving) {
       const v = state.vehicle;
-      const oy = Math.round(v.y) - cy;
-      const ox = Math.round(v.x) - cx;
-      if (oy > -80 && oy < VH + 80 && ox > -80 && ox < VW + 80) drawables.push({ y: v.y, v });
+      const oy = isoY(v.x, v.y);
+      const ox = isoX(v.x, v.y);
+      if (oy > -80 && oy < VH + 80 && ox > -80 && ox < VW + 80) drawables.push({ y: v.y, k: v.x + v.y, v });
     }
     for (const d of state.drops) {
-      const oy = Math.round(d.y) - cy;
+      const oy = isoY(d.x, d.y);
       if (oy < -40 || oy > VH + 40) continue;
-      const ox = Math.round(d.x) - cx;
+      const ox = isoX(d.x, d.y);
       if (ox < -40 || ox > VW + 40) continue;
-      drawables.push({ y: d.y, d });
+      drawables.push({ y: d.y, k: d.x + d.y, d });
     }
-    drawables.sort((a, b) => a.y - b.y);
+    drawables.sort((a, b) => a.k - b.k);
 
     const drawPlayer = (): void => {
       playerDrawn = true;
       if (state.driving && state.vehicle) {
         const v = state.vehicle;
-        drawCamper(ctx, v, Math.round(v.x) - cx, Math.round(v.y) - cy, true);
+        drawCamper(ctx, v, isoX(v.x, v.y), isoY(v.x, v.y), true);
         return;
       }
       drawShadow(ctx, playerX, playerY - 1, 6);
@@ -670,36 +752,36 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     };
 
     for (const d of drawables) {
-      if (!playerDrawn && d.y > state.player.y) drawPlayer();
+      if (!playerDrawn && d.k > state.player.x + state.player.y) drawPlayer();
       if (d.p) {
         const p = d.p;
-        const ox = Math.round(p.x) - cx;
-        const oy = Math.round(p.y) - cy;
+        const ox = isoX(p.x, p.y);
+        const oy = isoY(p.x, p.y);
         if (p.kind !== "bush" && p.kind !== "flower" && p.kind !== "reed") {
           drawShadow(ctx, ox, oy, p.kind === "tree" || p.kind === "pine" ? 10 : p.kind === "tent" ? 12 : 5);
         }
         drawProp(ctx, p, ox, oy, elapsed);
       } else if (d.c) {
         const c = d.c;
-        const ox = Math.round(c.x) - cx;
-        const oy = Math.round(c.y) - cy;
+        const ox = isoX(c.x, c.y);
+        const oy = isoY(c.x, c.y);
         const dx = c.x - state.player.x;
         const dy = c.y - state.player.y;
         const near = dx * dx + dy * dy <= REACH * REACH;
         drawContainer(ctx, c, ox, oy, elapsed, near);
       } else if (d.z) {
-        drawZombieBody(ctx, d.z, Math.round(d.z.x) - cx, Math.round(d.z.y) - cy, elapsed);
+        drawZombieBody(ctx, d.z, isoX(d.z.x, d.z.y), isoY(d.z.x, d.z.y), elapsed);
       } else if (d.st) {
-        drawStructure(ctx, d.st, Math.round(d.st.x) - cx, Math.round(d.st.y) - cy, elapsed);
+        drawStructure(ctx, d.st, isoX(d.st.x, d.st.y), isoY(d.st.x, d.st.y), elapsed);
       } else if (d.d) {
         const drop = d.d;
-        const ox = Math.round(drop.x) - cx;
-        const oy = Math.round(drop.y) - cy;
+        const ox = isoX(drop.x, drop.y);
+        const oy = isoY(drop.x, drop.y);
         const dx = drop.x - state.player.x;
         const dy = drop.y - state.player.y;
         drawDrop(ctx, drop, ox, oy, elapsed, dx * dx + dy * dy <= 34 * 34);
       } else if (d.v) {
-        drawCamper(ctx, d.v, Math.round(d.v.x) - cx, Math.round(d.v.y) - cy, false);
+        drawCamper(ctx, d.v, isoX(d.v.x, d.v.y), isoY(d.v.x, d.v.y), false);
       }
     }
     if (!playerDrawn) drawPlayer();
@@ -711,14 +793,14 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.strokeStyle = `rgba(247,214,143,${(a * 0.75).toFixed(3)})`;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(t.x0 - cx, t.y0 - cy);
-      ctx.lineTo(t.x1 - cx, t.y1 - cy);
+      ctx.moveTo(isoX(t.x0, t.y0), isoY(t.x0, t.y0));
+      ctx.lineTo(isoX(t.x1, t.y1), isoY(t.x1, t.y1));
       ctx.stroke();
     }
 
     for (const p of state.particles) {
-      const ox = p.x - cx;
-      const oy = p.y - cy;
+      const ox = isoX(p.x, p.y);
+      const oy = isoY(p.x, p.y);
       if (ox < -20 || ox > VW + 20 || oy < -20 || oy > VH + 20) continue;
       const a = Math.max(0, Math.min(1, p.life / p.max));
       if (p.kind === "flash") ctx.fillStyle = `rgba(255,214,128,${(a * 0.95).toFixed(3)})`;
@@ -731,8 +813,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
 
     const trader = traderPos(world);
-    const tpx = Math.round(trader.x) - cx;
-    const tpy = Math.round(trader.y) - cy;
+    const tpx = isoX(trader.x, trader.y);
+    const tpy = isoY(trader.x, trader.y);
     if (tpx > -40 && tpx < VW + 40 && tpy > -40 && tpy < VH + 40) {
       drawShadow(ctx, tpx, tpy, 5);
       ctx.fillStyle = "#4d4536";
@@ -751,8 +833,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
 
     const dog = state.dog;
     if (dog && !dog.down) {
-      const dxp = Math.round(dog.x) - cx;
-      const dyp = Math.round(dog.y) - cy;
+      const dxp = isoX(dog.x, dog.y);
+      const dyp = isoY(dog.x, dog.y);
       if (dxp > -40 && dxp < VW + 40 && dyp > -40 && dyp < VH + 40) {
         drawShadow(ctx, dxp, dyp, 5);
         const bob = Math.sin(dog.anim) * 1.2;
@@ -786,8 +868,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
 
     for (const v of state.villagers) {
-      const vx = Math.round(v.x) - cx;
-      const vy = Math.round(v.y) - cy;
+      const vx = isoX(v.x, v.y);
+      const vy = isoY(v.x, v.y);
       if (vx < -50 || vx > VW + 50 || vy < -60 || vy > VH + 60) continue;
       drawShadow(ctx, vx, vy, 5.4);
       const frames = (art.playerArmed.none[v.dir] as Sprite[]) ?? art.player;
@@ -820,8 +902,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
 
     if (state.aimActive && state.weapons[state.slot]) {
-      const ax = state.aimX - cx;
-      const ay = state.aimY - cy;
+      const ax = isoX(state.aimX, state.aimY);
+      const ay = isoY(state.aimX, state.aimY);
       if (ax > -20 && ax < VW + 20 && ay > -20 && ay < VH + 20) {
         ctx.strokeStyle = "rgba(240,196,99,0.7)";
         ctx.lineWidth = 1;
@@ -841,8 +923,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     for (let i = start; i < end; i++) {
       const p = props[i] as Prop;
       if (p.kind !== "fire") continue;
-      const ox = Math.round(p.x) - cx;
-      const oy = Math.round(p.y) - cy;
+      const ox = isoX(p.x, p.y);
+      const oy = isoY(p.x, p.y);
       if (ox < -110 || ox > VW + 110) continue;
       const pulse = 0.075 + Math.sin(elapsed * 5.2 + i) * 0.012;
       const g = ctx.createRadialGradient(ox, oy - 6, 4, ox, oy - 6, 84);
@@ -924,23 +1006,23 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       glow(playerX, playerY - 8, (state.flashlightOn ? 148 : 74) + Math.sin(elapsed * 2.3) * 2, 0.92);
       for (const c of world.containers) {
         if (c.kind !== "car") continue;
-        const ox = Math.round(c.x) - cx;
-        const oy = Math.round(c.y) - cy;
+        const ox = isoX(c.x, c.y);
+        const oy = isoY(c.x, c.y);
         if (ox < -90 || ox > VW + 90) continue;
         glow(ox, oy - 4, 70, 0.4);
       }
       for (let i = start; i < end; i++) {
         const p = props[i] as Prop;
         if (p.kind !== "fire") continue;
-        const ox = Math.round(p.x) - cx;
-        const oy = Math.round(p.y) - cy;
+        const ox = isoX(p.x, p.y);
+        const oy = isoY(p.x, p.y);
         if (ox < -90 || ox > VW + 90) continue;
         glow(ox, oy - 4, 92 + Math.sin(elapsed * 7 + i) * 4, 0.85);
       }
       for (const st of state.structures) {
         if (st.kind !== "campfire") continue;
-        const ox = Math.round(st.x) - cx;
-        const oy = Math.round(st.y) - cy;
+        const ox = isoX(st.x, st.y);
+        const oy = isoY(st.x, st.y);
         if (ox < -90 || ox > VW + 90) continue;
         glow(ox, oy - 4, 90, 0.8);
       }
@@ -949,9 +1031,9 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
 
     const grade = ctx.createLinearGradient(0, 0, 0, VH);
-    grade.addColorStop(0, "rgba(66,92,120,0.075)");
-    grade.addColorStop(0.45, "rgba(0,0,0,0)");
-    grade.addColorStop(1, "rgba(86,64,36,0.075)");
+    grade.addColorStop(0, "rgba(48,74,104,0.13)");
+    grade.addColorStop(0.42, "rgba(0,0,0,0)");
+    grade.addColorStop(1, "rgba(92,64,30,0.12)");
     ctx.fillStyle = grade;
     ctx.fillRect(0, 0, VW, VH);
 
@@ -1003,8 +1085,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const dx = poi.x - state.player.x;
       const dy = poi.y - state.player.y;
       if (dx * dx + dy * dy > 280 * 280) continue;
-      const ox = poi.x - cx;
-      const oy = poi.y - cy;
+      const ox = isoX(poi.x, poi.y);
+      const oy = isoY(poi.x, poi.y);
       if (ox < -80 || ox > VW + 80 || oy < -30 || oy > VH + 40) continue;
       const w = ctx.measureText(poi.name).width + 10;
       ctx.fillStyle = "rgba(13,17,16,0.72)";
@@ -1024,8 +1106,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const dx = b.doorX - state.player.x;
       const dy = b.doorY - state.player.y;
       if (dx * dx + dy * dy > 300 * 300) continue;
-      const ox = b.doorX - cx;
-      const oy = b.doorY - cy;
+      const ox = isoX(b.doorX, b.doorY);
+      const oy = isoY(b.doorX, b.doorY);
       if (ox < -70 || ox > VW + 70 || oy < -30 || oy > VH + 40) continue;
       const name = BUILDING_NAME[b.kind];
       const w = ctx.measureText(name).width + 9;
