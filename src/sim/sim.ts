@@ -29,6 +29,9 @@ import {
 import { capacityOf, carriedSize, createEquipment, itemSize, type Equipment } from "./equipment";
 import { carryBonus, gainXp, levelForXp, syncProgression } from "./progression";
 import { itemTier } from "./loot";
+import { createShops, type Shop } from "./shops";
+import { createFolk, type Folk } from "./townsfolk";
+import type { Home } from "./housing";
 
 export const SIM_HZ = 30;
 export const SIM_DT = 1 / SIM_HZ;
@@ -182,6 +185,14 @@ export interface GameState {
   equipment: Equipment;
   flashlightOn: boolean;
   camper: CamperState;
+  /** Every shop in every town, with its own shelves and coin. */
+  shops: Shop[];
+  /** The people living in the towns, with homes and jobs. */
+  folk: Folk[];
+  /** How much each of them likes you. */
+  friendship: Record<string, number>;
+  /** A bed you own or rent — respawn point once claimed. */
+  home: Home | null;
 }
 
 export interface Structure {
@@ -233,6 +244,7 @@ export const emptyInput = (): InputState => ({
 });
 
 export function createState(world: World): GameState {
+  const shops = createShops(world);
   return {
     seed: world.seed,
     ticks: 0,
@@ -256,7 +268,7 @@ export function createState(world: World): GameState {
       pz: 0,
       stairsId: 0,
     },
-    inventory: { bandage: 2, cannedBeans: 2, waterBottle: 2, pistolAmmo: 150, rifleAmmo: 90, shells: 30 },
+    inventory: { bandage: 2, cannedBeans: 2, waterBottle: 2, pistolAmmo: 150, rifleAmmo: 90, shells: 30, goldCoin: 40 },
     drops: [],
     nextDropId: 1,
     zombies: [],
@@ -292,6 +304,10 @@ export function createState(world: World): GameState {
     equipment: createEquipment(),
     flashlightOn: false,
     camper: { inside: false, x: 104, y: 96, stash: [] },
+    shops,
+    folk: createFolk(world, shops),
+    friendship: {},
+    home: null,
   };
 }
 

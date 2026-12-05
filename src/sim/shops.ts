@@ -1,0 +1,354 @@
+import type { World } from "./world";
+import {
+  addGold,
+  goldTotal,
+  hash01,
+  payGold,
+  priceOf,
+  seasonOf,
+  sellPriceOf,
+  type Season,
+} from "./economy";
+
+export type ShopKind = "general" | "farm" | "fish" | "pharmacy" | "hardware" | "guns" | "clinic";
+
+export interface ShopGood {
+  id: string;
+  /** How much the shop can hold — its shelf space. */
+  cap: number;
+  /** How many units the keeper can actually bring in per day. */
+  perDay: number;
+  /** Seasons the good is available at all. */
+  seasons?: Season[];
+}
+
+export interface ShopDef {
+  kind: ShopKind;
+  label: string;
+  keeper: string;
+  /** Markup over the town-wide base price. */
+  margin: number;
+  goods: ShopGood[];
+}
+
+const G = (id: string, cap: number, perDay: number, seasons?: Season[]): ShopGood => ({
+  id,
+  cap,
+  perDay,
+  seasons,
+});
+
+export const SHOP_DEFS: Record<ShopKind, ShopDef> = {
+  general: {
+    kind: "general",
+    label: "General Store",
+    keeper: "shopkeeper",
+    margin: 1.2,
+    goods: [
+      G("cannedBeans", 12, 5),
+      G("cannedTuna", 10, 3),
+      G("cannedCorn", 8, 3),
+      G("bread", 8, 4),
+      G("flour", 6, 2),
+      G("riceBag", 4, 1),
+      G("waterBottle", 14, 6),
+      G("soda", 8, 2),
+      G("energyBar", 6, 2),
+      G("chocolate", 5, 1),
+      G("dogFood", 6, 2),
+    ],
+  },
+  farm: {
+    kind: "farm",
+    label: "Farm Stand",
+    keeper: "farmer",
+    margin: 1.0,
+    goods: [
+      G("wheat", 50, 20),
+      G("freshVegetables", 14, 6, ["spring", "summer", "autumn"]),
+      G("apple", 16, 8, ["summer", "autumn"]),
+      G("berries", 12, 6, ["spring", "summer"]),
+      G("pumpkin", 8, 3, ["autumn"]),
+      G("mushrooms", 8, 4, ["autumn", "winter"]),
+      G("herbs", 6, 3, ["spring", "summer"]),
+      G("eggs", 12, 6),
+      G("cheese", 5, 2),
+      G("milk", 8, 4),
+      G("seeds", 10, 5, ["spring", "summer"]),
+    ],
+  },
+  fish: {
+    kind: "fish",
+    label: "Fish Market",
+    keeper: "fisher",
+    margin: 1.05,
+    goods: [
+      G("fish", 16, 8, ["spring", "summer", "autumn"]),
+      G("cannedTuna", 8, 2),
+      G("rope", 4, 1),
+    ],
+  },
+  pharmacy: {
+    kind: "pharmacy",
+    label: "Pharmacy",
+    keeper: "apothecary",
+    margin: 1.3,
+    goods: [
+      G("bandage", 14, 6),
+      G("painkillers", 8, 3),
+      G("antibiotics", 4, 1),
+      G("antiseptic", 6, 2),
+      G("vitamins", 6, 2),
+      G("splint", 4, 1),
+      G("tourniquet", 4, 1),
+    ],
+  },
+  hardware: {
+    kind: "hardware",
+    label: "Hardware Store",
+    keeper: "handyman",
+    margin: 1.15,
+    goods: [
+      G("wood", 40, 20),
+      G("nails", 30, 15),
+      G("scrap", 20, 8),
+      G("ductTape", 6, 2),
+      G("rope", 6, 2),
+      G("fuel", 8, 3),
+      G("hatchet", 2, 1),
+      G("knife", 3, 1),
+    ],
+  },
+  guns: {
+    kind: "guns",
+    label: "Gun Shop",
+    keeper: "gunsmith",
+    margin: 1.45,
+    goods: [
+      G("pistolAmmo", 60, 30),
+      G("rifleAmmo", 40, 15),
+      G("shells", 30, 12),
+      G("knife", 3, 1),
+      G("pipePistol", 2, 1),
+      G("shotgun", 1, 1),
+      G("huntingRifle", 1, 1),
+    ],
+  },
+  clinic: {
+    kind: "clinic",
+    label: "Clinic",
+    keeper: "medic",
+    margin: 1.25,
+    goods: [
+      G("bandage", 16, 8),
+      G("medkit", 3, 1),
+      G("surgicalKit", 2, 1),
+      G("morphine", 3, 1),
+      G("adrenaline", 2, 1),
+      G("antibiotics", 5, 2),
+    ],
+  },
+};
+
+export interface Shop {
+  id: number;
+  town: string;
+  kind: ShopKind;
+  name: string;
+  x: number;
+  y: number;
+  stock: Record<string, number>;
+  /** How much gold the keeper can pay out today. */
+  gold: number;
+  /** Day the stock was last topped up. */
+  day: number;
+}
+
+const SHOP_ORDER: ShopKind[] = ["general", "farm", "pharmacy", "hardware", "guns", "fish", "clinic"];
+
+export function shopDef(kind: ShopKind): ShopDef {
+  return SHOP_DEFS[kind];
+}
+
+export function createShops(w: World): Shop[] {
+  const shops: Shop[] = [];
+  const towns = w.pois.filter((p) => p.kind === "town");
+  towns.forEach((town, ti) => {
+    const roll = hash01(ti + 1, Math.floor(town.x) + Math.floor(town.y));
+    const kinds: ShopKind[] = ["general", "farm"];
+    const extra = SHOP_ORDER[2 + Math.floor(roll * (SHOP_ORDER.length - 2))] ?? "pharmacy";
+    kinds.push(extra);
+    if (roll > 0.72) kinds.push(SHOP_ORDER[(3 + Math.floor(roll * 9)) % SHOP_ORDER.length]!);
+    const near = w.buildings
+      .filter((b) => Math.hypot(b.doorX - town.x, b.doorY - town.y) < 460)
+      .sort((a, b) => a.id - b.id);
+    kinds.forEach((kind, ki) => {
+      const def = SHOP_DEFS[kind];
+      const b = near[ki];
+      const x = b ? b.doorX : town.x + (ki - 1) * 46;
+      const y = b ? b.doorY + 18 : town.y + 40;
+      shops.push({
+        id: shops.length,
+        town: town.name,
+        kind,
+        name: `${town.name} ${def.label}`,
+        x,
+        y,
+        stock: {},
+        gold: 600 + Math.floor(roll * 900),
+        day: 1,
+      });
+    });
+  });
+  return shops;
+}
+
+function volumeFactor(kind: ShopKind, season: Season): number {
+  switch (kind) {
+    case "farm":
+      return season === "winter" ? 0.22 : season === "autumn" ? 1.15 : season === "summer" ? 1.3 : 0.85;
+    case "fish":
+      return season === "winter" ? 0.35 : 1;
+    case "general":
+      return season === "winter" ? 0.8 : 1;
+    default:
+      return 1;
+  }
+}
+
+/** Shop shelves refill by what the keeper can produce, not by magic. */
+export function syncShop(shop: Shop, day: number): void {
+  // A shop you have never visited still has a shelf, not an empty void.
+  const fresh = Object.keys(shop.stock).length === 0;
+  const days = fresh ? Math.max(1, Math.min(60, day - shop.day)) : Math.max(0, Math.min(60, day - shop.day));
+  if (days === 0) return;
+  const def = SHOP_DEFS[shop.kind];
+  const season = seasonOf(day);
+  const vol = volumeFactor(shop.kind, season);
+  for (const good of def.goods) {
+    const inSeason = !good.seasons || good.seasons.includes(season);
+    if (!inSeason) {
+      shop.stock[good.id] = 0;
+      continue;
+    }
+    const cap = Math.round(good.cap * vol);
+    const perDay = Math.max(1, Math.round(good.perDay * vol));
+    const cur = shop.stock[good.id] ?? 0;
+    shop.stock[good.id] = Math.min(cap, cur + perDay * days);
+  }
+  shop.gold = Math.min(2400, shop.gold + 260 * days);
+  shop.day = day;
+}
+
+export function syncShops(shops: Shop[], day: number): void {
+  for (const shop of shops) syncShop(shop, day);
+}
+
+export function buyPrice(shop: Shop, id: string): number {
+  return Math.max(1, Math.round(priceOf(id) * shopDef(shop.kind).margin));
+}
+
+export function shopSellPrice(shop: Shop, id: string): number {
+  return sellPriceOf(id, 0.5);
+}
+
+export function shopNear(shops: Shop[], x: number, y: number, radius = 52): Shop | null {
+  let best: Shop | null = null;
+  let bestD = radius * radius;
+  for (const shop of shops) {
+    const dx = shop.x - x;
+    const dy = shop.y - y;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) {
+      bestD = d;
+      best = shop;
+    }
+  }
+  return best;
+}
+
+export interface TradeResult {
+  ok: boolean;
+  msg: string;
+}
+
+export function buyGood(
+  shop: Shop,
+  inv: Record<string, number>,
+  id: string,
+  n = 1,
+  day = 1,
+): TradeResult {
+  syncShop(shop, day);
+  const have = shop.stock[id] ?? 0;
+  if (have <= 0) return { ok: false, msg: `${shop.name} is out of that` };
+  const want = Math.min(n, have);
+  const unit = buyPrice(shop, id);
+  const cost = unit * want;
+  if (goldTotal(inv) < cost) {
+    return { ok: false, msg: `Needs ${cost} gold, you have ${goldTotal(inv)}` };
+  }
+  payGold(inv, cost);
+  shop.stock[id] = have - want;
+  shop.gold += cost;
+  inv[id] = (inv[id] ?? 0) + want;
+  return { ok: true, msg: `Bought ${want}x ${id} for ${cost} gold` };
+}
+
+export function sellGood(
+  shop: Shop,
+  inv: Record<string, number>,
+  id: string,
+  n = 1,
+  day = 1,
+): TradeResult {
+  syncShop(shop, day);
+  const have = inv[id] ?? 0;
+  if (have <= 0) return { ok: false, msg: "You have none of that" };
+  const want = Math.min(n, have);
+  const unit = shopSellPrice(shop, id);
+  const payout = Math.min(unit * want, Math.floor(shop.gold));
+  if (payout <= 0) return { ok: false, msg: `${shop.name} has no coin left today` };
+  const sold = Math.max(1, Math.floor(payout / unit));
+  if (have - sold <= 0) delete inv[id];
+  else inv[id] = have - sold;
+  shop.stock[id] = (shop.stock[id] ?? 0) + sold;
+  shop.gold -= payout;
+  addGold(inv, payout);
+  return { ok: true, msg: `Sold ${sold}x ${id} for ${payout} gold` };
+}
+
+export interface ShopRow {
+  id: string;
+  stock: number;
+  price: number;
+  capped: number;
+}
+
+export function shopRows(shop: Shop, day: number): ShopRow[] {
+  syncShop(shop, day);
+  const def = SHOP_DEFS[shop.kind];
+  const season = seasonOf(day);
+  const vol = volumeFactor(shop.kind, season);
+  return def.goods.map((g) => ({
+    id: g.id,
+    stock: shop.stock[g.id] ?? 0,
+    price: buyPrice(shop, g.id),
+    capped: Math.round(g.cap * vol),
+  }));
+}
+
+export function sellRows(
+  shop: Shop,
+  inv: Record<string, number>,
+): Array<{ id: string; have: number; price: number }> {
+  const rows: Array<{ id: string; have: number; price: number }> = [];
+  for (const id in inv) {
+    const have = inv[id] as number;
+    if (have <= 0) continue;
+    if (id === "goldCoin" || id === "goldBar" || id === "goldBrick") continue;
+    rows.push({ id, have, price: shopSellPrice(shop, id) });
+  }
+  rows.sort((a, b) => b.price - a.price || a.id.localeCompare(b.id));
+  return rows;
+}

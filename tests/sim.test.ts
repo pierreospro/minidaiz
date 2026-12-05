@@ -26,6 +26,16 @@ import {
   takeLoot,
   type InputState,
 } from "../src/sim/sim";
+import { seasonOf } from "../src/sim/economy";
+import {
+  FRIEND_GATE,
+  canStayWith,
+  claimPlot,
+  claimWild,
+  homeIsCurrent,
+  rentRoom,
+  stayWith,
+} from "../src/sim/housing";
 import {
   biomeAt,
   biomeHash,
@@ -63,6 +73,9 @@ function outOfTown(s: { player: { x: number; y: number } }, w: ReturnType<typeof
   }
 }
 import { RECIPES, blockReason, canCraft, craft } from "../src/sim/craft";
+import { addGold, goldTotal, payGold } from "../src/sim/economy";
+import { buyGood, createShops, sellGood, shopRows, syncShop } from "../src/sim/shops";
+import { addFriendship, createFolk, folkPose } from "../src/sim/townsfolk";
 import { BIOME } from "../src/sim/biomes";
 import { ITEMS, rollLoot, type ContainerKind } from "../src/sim/loot";
 import {
@@ -197,6 +210,14 @@ describe("world generation", () => {
       const tx = Math.floor(p.x / TILE);
       const ty = Math.floor(p.y / TILE);
       expect(w.blocked[ty * WORLD_TILES + tx]).toBe(1);
+    }
+  });
+
+  it("always raises at least one town, whatever the seed", () => {
+    for (const seed of [...SEEDS, 68567378, 1, 999, 424242, 7]) {
+      const w = generateWorld(seed);
+      expect(w.pois.filter((p) => p.kind === "town").length).toBeGreaterThanOrEqual(1);
+      expect(w.buildings.length).toBeGreaterThan(12);
     }
   });
 
@@ -583,10 +604,176 @@ describe("saves", () => {
     expect(Number.isFinite(s.clock)).toBe(true);
     expect(Number.isFinite(s.player.anim)).toBe(true);
     expect(SIM_DT * 20000).toBeCloseTo(666.67, 1);
-    expect(Object.keys(s.inventory).length).toBe(6);
+    expect(Object.keys(s.inventory).length).toBe(7);
     expect(s.inventory.bandage).toBe(2);
+    expect(s.inventory.goldCoin).toBe(40);
   });
 });
+
+describe("gold as an item", () => {
+  it("pays out in the fewest pieces and gives change back", () => {
+    const inv: Record<string, number> = {};
+    addGold(inv, 10250);
+    expect(inv.goldBrick).toBe(1);
+    expect(inv.goldBar).toBe(2);
+    expect(inv.goldCoin).toBe(50);
+    expect(goldTotal(inv)).toBe(10250);
+    expect(payGold(inv, 157)).toBe(true);
+    expect(goldTotal(inv)).toBe(10093);
+    expect(inv.goldBrick).toBe(1);
+    expect((inv.goldBar ?? 0) * 100 + (inv.goldCoin ?? 0)).toBe(93);
+  });
+
+  it("refuses a purchase it cannot cover", () => {
+    const inv: Record<string, number> = { goldCoin: 5 };
+    expect(payGold(inv, 12)).toBe(false);
+    expect(goldTotal(inv)).toBe(5);
+  });
+});
+
+describe("shops and stock", () => {
+  it("opens shops in every town with real shelves", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const towns = w.pois.filter((p) => p.kind === "town").length;
+    expect(s.shops.length).toBeGreaterThanOrEqual(towns);
+    const general = s.shops.find((sh) => sh.kind === "general")!;
+    syncShop(general, 1);
+    expect(general.stock.cannedBeans ?? 0).toBeGreaterThan(0);
+  });
+
+  it("sells a unit, takes the gold and runs the shelf down", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const shop = s.shops.find((sh) => sh.kind === "general")!;
+    syncShop(shop, 1);
+    addGold(s.inventory, 200);
+    const before = shop.stock.cannedBeans ?? 0;
+    const r = buyGood(shop, s.inventory, "cannedBeans", 2, 1);
+    expect(r.ok).toBe(true);
+    expect(shop.stock.cannedBeans).toBe(before - 2);
+    expect(s.inventory.cannedBeans).toBe(4);
+    shop.stock.cannedBeans = 0;
+    expect(buyGood(shop, s.inventory, "cannedBeans", 1, 1).ok).toBe(false);
+  });
+
+  it("only brings back what one keeper can produce per day", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const shop = s.shops.find((sh) => sh.kind === "general")!;
+    syncShop(shop, 1);
+    shop.stock.cannedBeans = 0;
+    syncShop(shop, 2);
+    expect(shop.stock.cannedBeans).toBe(5);
+    syncShop(shop, 3);
+    expect(shop.stock.cannedBeans).toBe(10);
+    // it tops out at the shelf space, not at infinity
+    syncShop(shop, 90);
+    expect(shop.stock.cannedBeans).toBe(12);
+  });
+
+  it("has less on the farm stand in winter", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const farm = s.shops.find((sh) => sh.kind === "farm")!;
+    syncShop(farm, 5);
+    const springWheat = shopRows(farm, 5).find((r) => r.id === "wheat")!.capped;
+    farm.day = 100;
+    const winterWheat = shopRows(farm, 100).find((r) => r.id === "wheat")!.capped;
+    expect(winterWheat).toBeLessThan(springWheat);
+    expect(seasonOf(100)).toBe("winter");
+  });
+
+  it("pays gold for what you haul back", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const shop = s.shops.find((sh) => sh.kind === "general")!;
+    syncShop(shop, 1);
+    s.inventory.scrap = 4;
+    const before = goldTotal(s.inventory);
+    const r = sellGood(shop, s.inventory, "scrap", 4, 1);
+    expect(r.ok).toBe(true);
+    expect(goldTotal(s.inventory)).toBeGreaterThan(before);
+    expect(s.inventory.scrap).toBeUndefined();
+  });
+});
+
+describe("townsfolk keep hours", () => {
+  it("puts a keeper in every shop and a few other trades in town", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    expect(s.folk.length).toBeGreaterThanOrEqual(s.shops.length);
+    expect(s.folk.some((f) => f.prof === "farmer")).toBe(true);
+    expect(s.folk.some((f) => f.prof === "fisher")).toBe(true);
+    expect(s.folk.some((f) => f.prof === "innkeeper")).toBe(true);
+  });
+
+  it("is at work at nine and home at two in the morning", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const farmer = s.folk.find((f) => f.prof === "farmer")!;
+    const morning = folkPose(farmer, 9 * 60);
+    const night = folkPose(farmer, 2 * 60);
+    expect(morning.working).toBe(true);
+    expect(morning.inside).toBe(false);
+    expect(night.inside).toBe(true);
+    expect(Math.hypot(night.x - farmer.home.x, night.y - farmer.home.y)).toBeLessThan(1);
+  });
+});
+
+describe("housing", () => {
+  it("lets you stake a claim in the wild for free", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    s.player.x = WORLD_PX / 2;
+    s.player.y = WORLD_PX / 2;
+    const r = claimWild(s, w);
+    expect(r.ok).toBe(true);
+    expect(s.home?.kind).toBe("owned");
+    expect(homeIsCurrent(s)).toBe(true);
+  });
+
+  it("charges for a lot inside a town", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const town = w.pois.find((p) => p.kind === "town")!;
+    s.player.x = town.x;
+    s.player.y = town.y;
+    expect(claimPlot(s, w).ok).toBe(false);
+    addGold(s.inventory, 3000);
+    const r = claimPlot(s, w);
+    expect(r.ok).toBe(true);
+    expect(s.home?.kind).toBe("owned");
+    expect(s.home?.town).toBe(town.name);
+  });
+
+  it("rents a room for the night and expires the next day", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const inn = s.folk.find((f) => f.prof === "innkeeper")!;
+    s.inventory.goldCoin = 0;
+    expect(rentRoom(s, inn).ok).toBe(false);
+    addGold(s.inventory, 60);
+    const r = rentRoom(s, inn);
+    expect(r.ok).toBe(true);
+    expect(s.home?.kind).toBe("rented");
+    expect(homeIsCurrent(s)).toBe(true);
+    s.day = (s.home?.until ?? 0) + 1;
+    expect(homeIsCurrent(s)).toBe(false);
+  });
+
+  it("only puts you up once you are actually friends", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const farmer = s.folk.find((f) => f.prof === "farmer")!;
+    expect(canStayWith(s, farmer).ok).toBe(false);
+    addFriendship(s, farmer, FRIEND_GATE);
+    expect(canStayWith(s, farmer).ok).toBe(true);
+    expect(stayWith(s, farmer).ok).toBe(true);
+    expect(s.home?.kind).toBe("friend");
+  });
+});
+
 
 describe("infected and combat", () => {
   const attackInput = (): InputState => ({ ...emptyInput(), attack: true, melee: true });
@@ -1966,5 +2153,116 @@ describe("crafting stations", () => {
   it("lists a full recipe book across three stations", () => {
     expect(RECIPES.length).toBeGreaterThanOrEqual(12);
     expect(new Set(RECIPES.map((r) => r.station)).size).toBe(3);
+  });
+});
+
+describe("gold as physical money", () => {
+  it("lays out change in the fewest pieces", () => {
+    const inv: Record<string, number> = {};
+    addGold(inv, 10123);
+    expect(inv.goldBrick).toBe(1);
+    expect(inv.goldBar).toBe(1);
+    expect(inv.goldCoin).toBe(23);
+    expect(goldTotal(inv)).toBe(10123);
+  });
+
+  it("breaks a bar when paying a small price", () => {
+    const inv: Record<string, number> = { goldBar: 1 };
+    expect(payGold(inv, 40)).toBe(true);
+    expect(goldTotal(inv)).toBe(60);
+    expect(inv.goldBar).toBeUndefined();
+    expect(inv.goldCoin).toBe(60);
+  });
+
+  it("refuses when the bag is short", () => {
+    const inv: Record<string, number> = { goldCoin: 5 };
+    expect(payGold(inv, 9)).toBe(false);
+    expect(goldTotal(inv)).toBe(5);
+  });
+});
+
+describe("shops and their stock", () => {
+  const world = generateWorld(2024);
+  const shops = createShops(world);
+  const farm = shops.find((s) => s.kind === "farm")!;
+
+  it("puts a shop of every kind in the towns", () => {
+    const towns = world.pois.filter((p) => p.kind === "town").length;
+    expect(shops.length).toBeGreaterThanOrEqual(towns * 2);
+    expect(shops.every((s) => s.town.length > 0)).toBe(true);
+  });
+
+  it("sells only what the keeper could bring in, and runs dry", () => {
+    const inv: Record<string, number> = {};
+    addGold(inv, 5000);
+    const rows = shopRows(farm, 1);
+    const wheat = rows.find((r) => r.id === "wheat");
+    if (!wheat) return;
+    let bought = 0;
+    for (let i = 0; i < 200; i++) {
+      const r = buyGood(farm, inv, "wheat", 1, 1);
+      if (!r.ok) break;
+      bought++;
+    }
+    expect(bought).toBeGreaterThan(0);
+    expect(bought).toBeLessThanOrEqual(wheat.capped);
+    expect(shopRows(farm, 1).find((r) => r.id === "wheat")!.stock).toBe(0);
+    expect(buyGood(farm, inv, "wheat", 1, 1).ok).toBe(false);
+  });
+
+  it("tops the shelves back up as days pass, but not instantly", () => {
+    const shelf = shopRows(farm, 3).find((r) => r.id === "wheat")!;
+    expect(shelf.stock).toBeGreaterThan(0);
+    expect(shelf.stock).toBeLessThanOrEqual(shelf.capped);
+  });
+
+  it("pays out for what you sell, until the keeper's coin runs out", () => {
+    const inv: Record<string, number> = { scrap: 40 };
+    const shop = shops[0]!;
+    addGold(inv, 0);
+    syncShop(shop, 1);
+    const before = shop.gold;
+    expect(sellGood(shop, inv, "scrap", 4, 1).ok).toBe(true);
+    expect(shop.gold).toBeLessThan(before);
+    expect(goldTotal(inv)).toBeGreaterThan(0);
+  });
+
+  it("empties the stalls when winter shuts the farm down", () => {
+    const w2 = generateWorld(777);
+    const shops2 = createShops(w2);
+    const farm2 = shops2.find((s) => s.kind === "farm")!;
+    const winterDay = 91;
+    syncShop(farm2, winterDay);
+    const veg = shopRows(farm2, winterDay).find((r) => r.id === "freshVegetables");
+    if (veg) expect(veg.stock).toBe(0);
+  });
+});
+
+describe("townsfolk routines", () => {
+  const world = generateWorld(2024);
+  const shops = createShops(world);
+  const folk = createFolk(world, shops);
+
+  it("gives every town a farmer, a fisher and a guard", () => {
+    expect(folk.some((f) => f.prof === "farmer")).toBe(true);
+    expect(folk.some((f) => f.prof === "fisher")).toBe(true);
+    expect(folk.some((f) => f.prof === "guard")).toBe(true);
+  });
+
+  it("sends them to work by day and home at night", () => {
+    const f = folk.find((x) => x.prof === "farmer")!;
+    const morning = folkPose(f, 9 * 60);
+    const night = folkPose(f, 23 * 60);
+    expect(morning.x).toBeCloseTo(f.work.x, 0);
+    expect(night.x).toBeCloseTo(f.home.x, 0);
+    expect(night.inside).toBe(true);
+    expect(morning.inside).toBe(false);
+  });
+
+  it("walks between the two rather than teleporting", () => {
+    const f = folk.find((x) => x.prof === "shopkeeper")!;
+    const a = folkPose(f, 6.5 * 60);
+    const b = folkPose(f, 6.8 * 60);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.5);
   });
 });

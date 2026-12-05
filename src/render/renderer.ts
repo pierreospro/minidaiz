@@ -1,12 +1,42 @@
 import { buildArt, type Art, type Ctx, type Factory, type Sprite } from "./art";
+import { drawVehicleArt } from "./vehicles";
 import { fbm, hash2 } from "../engine/rng";
 import { CAMPER, nightAmount, REACH, type DroppedItem, type GameState, type Structure } from "../sim/sim";
 import type { Zombie } from "../sim/combat";
 import { BIOME_INFO, biomeName } from "../sim/biomes";
-import { BUILDING_NAME, G, TILE, biomeAt, tileAt, WORLD_PX, WORLD_TILES, type Container, type Prop, type World } from "../sim/world";
+import {
+  BUILDING_NAME,
+  G,
+  TILE,
+  biomeAt,
+  buildingFurniture,
+  tileAt,
+  WORLD_PX,
+  WORLD_TILES,
+  type Container,
+  type Furniture,
+  type FurnitureKind,
+  type Prop,
+  type World,
+} from "../sim/world";
 import { weatherAt } from "../sim/survival";
 import type { Vehicle } from "../sim/vehicles";
-import { townTraders } from "../sim/people";
+import { folkPose } from "../sim/townsfolk";
+import type { Profession } from "../sim/townsfolk";
+
+/** How each trade reads at a glance: apron colour, hat, coat. */
+const FOLK_LOOK: Record<Profession, { body: string; apron: string; hat: string }> = {
+  farmer: { body: "#6b7a4a", apron: "#8a6a3f", hat: "#b79a5e" },
+  shopkeeper: { body: "#5c4a63", apron: "#c9b089", hat: "#6d5a72" },
+  fisher: { body: "#3f5a6b", apron: "#8ea3ac", hat: "#2f4450" },
+  handyman: { body: "#6a5540", apron: "#8d7a5c", hat: "#4a3d2c" },
+  gunsmith: { body: "#4b433a", apron: "#6f6252", hat: "#33302a" },
+  medic: { body: "#c9c6bd", apron: "#8fa9ad", hat: "#d8d4ca" },
+  apothecary: { body: "#4f6a55", apron: "#a8b79c", hat: "#3d5443" },
+  innkeeper: { body: "#7a4a3a", apron: "#c2a486", hat: "#5e3629" },
+  guard: { body: "#3b4a5c", apron: "#5a6a7d", hat: "#28323f" },
+  elder: { body: "#55504a", apron: "#7d7466", hat: "#3e3a34" },
+};
 
 // Screen -> world for the isometric camera (mirrors the projection used in render()).
 export function screenToWorld(
@@ -232,225 +262,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     ctx.fill();
   }
 
-  function drawCamper(ctx: Ctx, v: Vehicle, x: number, y: number, driving: boolean): void {
-    drawShadow(ctx, x, y - 1, 18);
-    ctx.save();
-    ctx.translate(x, y - 6);
-    ctx.rotate(v.angle);
-
-    ctx.fillStyle = "#171918";
-    for (const wx of [-14, 12]) {
-      for (const wy of [-12, 9]) {
-        ctx.beginPath();
-        ctx.roundRect(wx - 4, wy, 9, 4, 2);
-        ctx.fill();
-      }
-    }
-
-    const body = ctx.createLinearGradient(0, -10, 0, 10);
-    body.addColorStop(0, "#e3dcc6");
-    body.addColorStop(0.55, "#d2c9af");
-    body.addColorStop(1, "#b3aa90");
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    ctx.roundRect(-21, -10, 42, 20, 5);
-    ctx.fill();
-
-    ctx.fillStyle = "#9e957c";
-    ctx.fillRect(-21, 5, 42, 5);
-    ctx.fillStyle = "#5a6a51";
-    ctx.fillRect(-21, -1, 42, 3);
-
-    ctx.fillStyle = "#2e3d3e";
-    for (const wx of [-16, -8, 0]) {
-      ctx.beginPath();
-      ctx.roundRect(wx, -7, 6, 5, 1);
-      ctx.fill();
-    }
-    ctx.beginPath();
-    ctx.roundRect(8, -7, 8, 12, 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#e8f1de";
-    ctx.fillRect(20, -6, 2, 4);
-    ctx.fillRect(20, 2, 2, 4);
-
-    ctx.fillStyle = "#c3bda6";
-    ctx.beginPath();
-    ctx.roundRect(-5, -13, 10, 3, 1);
-    ctx.fill();
-
-    if (v.armor > 0) {
-      ctx.fillStyle = "#565c60";
-      ctx.strokeStyle = "#2f3437";
-      ctx.lineWidth = 1;
-      for (let i = 0; i < v.armor; i++) {
-        const px = -17 + i * 12;
-        ctx.beginPath();
-        ctx.roundRect(px, 6.6, 10, 4.6, 1.2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.fillStyle = "#3d4246";
-      for (let i = 0; i < 4; i++) {
-        const sx = -20 + i * 5;
-        ctx.beginPath();
-        ctx.moveTo(sx, -10);
-        ctx.lineTo(sx + 2.4, -15);
-        ctx.lineTo(sx + 3.4, -10);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-    if (v.hp < 60) {
-      ctx.fillStyle = "rgba(26,21,17,0.55)";
-      ctx.beginPath();
-      ctx.roundRect(-15, -8, 10, 6, 2);
-      ctx.fill();
-    }
-    if (driving) {
-      ctx.fillStyle = "rgba(255,235,170,0.5)";
-      ctx.beginPath();
-      ctx.ellipse(23, 0, 7, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-
-  function drawPickup(ctx: Ctx, v: Vehicle, x: number, y: number, driving: boolean): void {
-    drawShadow(ctx, x, y - 1, 19);
-    ctx.save();
-    ctx.translate(x, y - 6);
-    ctx.rotate(v.angle);
-
-    ctx.fillStyle = "#151716";
-    for (const wx of [-15, 13]) {
-      for (const wy of [-12, 9]) {
-        ctx.beginPath();
-        ctx.roundRect(wx - 4, wy, 9, 4, 2);
-        ctx.fill();
-      }
-    }
-
-    const body = ctx.createLinearGradient(0, -10, 0, 10);
-    body.addColorStop(0, "#8f5c3f");
-    body.addColorStop(0.55, "#7a4c33");
-    body.addColorStop(1, "#5e3a26");
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    ctx.roundRect(-23, -10, 46, 20, 4);
-    ctx.fill();
-
-    // bed walls and cargo floor
-    ctx.fillStyle = "#4a2d1e";
-    ctx.beginPath();
-    ctx.roundRect(-22, -8, 17, 16, 2);
-    ctx.fill();
-    ctx.fillStyle = "#6b452e";
-    for (let i = 0; i < 3; i++) ctx.fillRect(-21 + i * 6, -7, 1.4, 14);
-
-    // cab
-    ctx.fillStyle = "#2b3a3c";
-    ctx.beginPath();
-    ctx.roundRect(3, -8, 15, 16, 2);
-    ctx.fill();
-    ctx.fillStyle = "#5d8288";
-    ctx.beginPath();
-    ctx.roundRect(6, -7, 10, 5, 1);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.roundRect(6, 2, 10, 5, 1);
-    ctx.fill();
-
-    ctx.fillStyle = "#efe9d2";
-    ctx.fillRect(20, -6, 2, 4);
-    ctx.fillRect(20, 2, 2, 4);
-
-    if (v.armor > 0) {
-      ctx.fillStyle = "#565c60";
-      for (let i = 0; i < v.armor; i++) ctx.fillRect(-21 + i * 11, 6.5, 10, 4.5);
-    }
-    if (v.hp < 60) {
-      ctx.fillStyle = "rgba(26,21,17,0.55)";
-      ctx.beginPath();
-      ctx.roundRect(8, -8, 9, 6, 2);
-      ctx.fill();
-    }
-    if (driving) {
-      ctx.fillStyle = "rgba(255,235,170,0.5)";
-      ctx.beginPath();
-      ctx.ellipse(23, 0, 7, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  function drawHatch(ctx: Ctx, v: Vehicle, x: number, y: number, driving: boolean): void {
-    drawShadow(ctx, x, y - 1, 16);
-    ctx.save();
-    ctx.translate(x, y - 5);
-    ctx.rotate(v.angle);
-
-    ctx.fillStyle = "#141615";
-    for (const wx of [-11, 10]) {
-      for (const wy of [-10, 7]) {
-        ctx.beginPath();
-        ctx.roundRect(wx - 3, wy, 8, 4, 2);
-        ctx.fill();
-      }
-    }
-
-    const body = ctx.createLinearGradient(0, -9, 0, 9);
-    body.addColorStop(0, "#c9d3d8");
-    body.addColorStop(0.5, "#a8b6bd");
-    body.addColorStop(1, "#84939a");
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    ctx.roundRect(-18, -9, 36, 18, 7);
-    ctx.fill();
-
-    ctx.fillStyle = "#2f4247";
-    ctx.beginPath();
-    ctx.roundRect(-9, -7.5, 16, 15, 3);
-    ctx.fill();
-    ctx.fillStyle = "#6f99a2";
-    ctx.beginPath();
-    ctx.roundRect(-7, -6.5, 12, 4.5, 1);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.roundRect(-7, 2, 12, 4.5, 1);
-    ctx.fill();
-
-    ctx.fillStyle = "#d9dde0";
-    ctx.fillRect(-18, -4, 4, 8);
-    ctx.fillStyle = "#f4e6b4";
-    ctx.fillRect(16, -6, 2, 3.4);
-    ctx.fillRect(16, 2.6, 2, 3.4);
-
-    if (v.armor > 0) {
-      ctx.fillStyle = "#565c60";
-      for (let i = 0; i < v.armor; i++) ctx.fillRect(-14 + i * 9, 5.8, 8, 4);
-    }
-    if (v.hp < 60) {
-      ctx.fillStyle = "rgba(26,21,17,0.55)";
-      ctx.beginPath();
-      ctx.roundRect(-16, -8, 8, 5, 2);
-      ctx.fill();
-    }
-    if (driving) {
-      ctx.fillStyle = "rgba(255,235,170,0.5)";
-      ctx.beginPath();
-      ctx.ellipse(19, 0, 6, 3.4, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
   function drawVehicle(ctx: Ctx, v: Vehicle, x: number, y: number, driving: boolean): void {
-    if (v.kind === "pickup") drawPickup(ctx, v, x, y, driving);
-    else if (v.kind === "hatch") drawHatch(ctx, v, x, y, driving);
-    else drawCamper(ctx, v, x, y, driving);
+    drawVehicleArt(ctx, v.kind, v.angle, v.speed, v.hp, v.armor, x, y, driving);
   }
 
   function drawProp(ctx: Ctx, p: Prop, ox: number, oy: number, elapsed: number): void {
@@ -978,6 +791,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       st?: Structure;
       d?: DroppedItem;
       v?: Vehicle;
+      fur?: Furniture;
     }
     const drawables: Drawable[] = [];
     for (let i = start; i < end; i++) {
@@ -1012,6 +826,16 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const oy = isoY(v.x, v.y);
       const ox = isoX(v.x, v.y);
       if (oy > -80 && oy < VH + 80 && ox > -80 && ox < VW + 80) drawables.push({ y: v.y, k: v.x + v.y, v });
+    }
+    for (const b of world.buildings) {
+      if (isoX(b.x * TILE, b.y * TILE) < -300 && isoX((b.x + b.w) * TILE, (b.y + b.h) * TILE) < -300) continue;
+      if (Math.abs((b.x + b.w / 2) * TILE - cam.x) > 900 || Math.abs((b.y + b.h / 2) * TILE - cam.y) > 900) continue;
+      for (const f of buildingFurniture(b, world.seed)) {
+        const fox = isoX(f.x, f.y);
+        const foy = isoY(f.x, f.y);
+        if (fox < -60 || fox > VW + 60 || foy < -60 || foy > VH + 60) continue;
+        drawables.push({ y: f.y, k: f.x + f.y, fur: f });
+      }
     }
     for (const d of state.drops) {
       const oy = isoY(d.x, d.y);
@@ -1079,9 +903,13 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         drawDrop(ctx, drop, ox, oy, elapsed, dx * dx + dy * dy <= 34 * 34);
       } else if (d.v) {
         drawVehicle(ctx, d.v, isoX(d.v.x, d.v.y), isoY(d.v.x, d.v.y), false);
+      } else if (d.fur) {
+        drawShadow(ctx, isoX(d.fur.x, d.fur.y), isoY(d.fur.x, d.fur.y), 6);
+        drawFurniture(ctx, d.fur.kind, isoX(d.fur.x, d.fur.y), isoY(d.fur.x, d.fur.y), elapsed);
       }
     }
     if (!playerDrawn) drawPlayer();
+    drawRoofs(ctx, state, world);
     drawBuildingLabels(ctx, state, world, cx, cy);
     drawPoiLabels(ctx, state, world, cx, cy);
 
@@ -1109,28 +937,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.fill();
     }
 
-    for (const trader of townTraders(world)) {
-      const tpx = isoX(trader.x, trader.y);
-      const tpy = isoY(trader.x, trader.y);
-      if (tpx < -40 || tpx > VW + 40 || tpy < -40 || tpy > VH + 40) continue;
-      drawShadow(ctx, tpx, tpy, 5);
-      ctx.fillStyle = "#4d4536";
-      ctx.beginPath();
-      ctx.ellipse(tpx, tpy - 10, 5.5, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#c7b08a";
-      ctx.beginPath();
-      ctx.arc(tpx, tpy - 20, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#2c2a24";
-      ctx.fillRect(tpx - 6, tpy - 24, 12, 3);
-      ctx.fillStyle = "#8a7a58";
-      ctx.fillRect(tpx - 9, tpy - 14, 4, 9);
-      ctx.fillStyle = "rgba(226,196,120,0.85)";
-      ctx.beginPath();
-      ctx.roundRect(tpx - 7, tpy - 34, 14, 5, 2);
-      ctx.fill();
-    }
+    drawFolk(ctx, state, world, elapsed);
 
     const dog = state.dog;
     if (dog && !dog.down) {
@@ -1396,6 +1203,316 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.fill();
       ctx.fillStyle = "#f0c463";
       ctx.fillText(poi.name, ox, oy - 20);
+    }
+  }
+
+
+  function drawFurniture(ctx: Ctx, kind: FurnitureKind, ox: number, oy: number, elapsed: number): void {
+    const hw = 7 * ISO_K;
+    const hd = 5 * ISO_K * 0.5;
+    const box = (h: number, top: string, left: string, right: string): void => {
+      ctx.fillStyle = left;
+      ctx.beginPath();
+      ctx.moveTo(ox - hw, oy - h);
+      ctx.lineTo(ox, oy - h + hd);
+      ctx.lineTo(ox, oy + hd);
+      ctx.lineTo(ox - hw, oy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = right;
+      ctx.beginPath();
+      ctx.moveTo(ox + hw, oy - h);
+      ctx.lineTo(ox, oy - h + hd);
+      ctx.lineTo(ox, oy + hd);
+      ctx.lineTo(ox + hw, oy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = top;
+      ctx.beginPath();
+      ctx.moveTo(ox - hw, oy - h);
+      ctx.lineTo(ox, oy - h - hd);
+      ctx.lineTo(ox + hw, oy - h);
+      ctx.lineTo(ox, oy - h + hd);
+      ctx.closePath();
+      ctx.fill();
+    };
+    switch (kind) {
+      case "bed": {
+        ctx.fillStyle = "#3b3227";
+        box(4, "#6d5a44", "#4a3d2f", "#3c3226");
+        box(7, "#b8b09c", "#8a8577", "#6f6a5d");
+        ctx.fillStyle = "#e4dcc7";
+        ctx.beginPath();
+        ctx.ellipse(ox - 3, oy - 8, 4.6, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(120,96,72,0.5)";
+        ctx.fillRect(ox - hw + 2, oy - 6, hw * 2 - 4, 2);
+        break;
+      }
+      case "fridge":
+        box(16, "#cfd4d0", "#9aa3a0", "#7d8785");
+        ctx.fillStyle = "#6a7472";
+        ctx.fillRect(ox - hw + 2, oy - 14, hw * 2 - 4, 1);
+        ctx.fillStyle = "#8e9896";
+        ctx.fillRect(ox + 2, oy - 13, 1.4, 5);
+        break;
+      case "freezer":
+        box(12, "#b9c3c6", "#8d989b", "#727d80");
+        ctx.fillStyle = "rgba(180,224,236,0.35)";
+        ctx.fillRect(ox - hw + 3, oy - 10, hw * 2 - 6, 2);
+        break;
+      case "cooker": {
+        box(11, "#4a4f52", "#33383a", "#282c2e");
+        ctx.fillStyle = "#20242a";
+        for (const [dx, dy] of [[-4, -2], [2, -3], [-1, 1], [4, 0]] as Array<[number, number]>) {
+          ctx.beginPath();
+          ctx.arc(ox + dx, oy - 11 + dy, 1.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        const glow = 0.16 + Math.sin(elapsed * 2.1) * 0.05;
+        ctx.fillStyle = `rgba(240,138,64,${glow.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(ox + 2, oy - 14, 3, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case "workbench":
+        box(9, "#a67c4e", "#7d5c37", "#5f452a");
+        ctx.fillStyle = "#4c5155";
+        ctx.fillRect(ox - 3, oy - 12, 6, 4);
+        ctx.strokeStyle = "#8a5a2e";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(ox - hw + 2, oy - 9);
+        ctx.lineTo(ox + hw - 2, oy - 9);
+        ctx.stroke();
+        break;
+      case "table":
+        box(8, "#8a6a44", "#6a4f31", "#523c25");
+        ctx.fillStyle = "rgba(226,214,190,0.55)";
+        ctx.beginPath();
+        ctx.ellipse(ox, oy - 10, 2.6, 1.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case "shelf":
+        box(14, "#7a5a38", "#563d26", "#43301d");
+        ctx.fillStyle = "rgba(226,214,190,0.5)";
+        ctx.fillRect(ox - hw + 2, oy - 12, hw * 2 - 4, 1);
+        ctx.fillRect(ox - hw + 2, oy - 8, hw * 2 - 4, 1);
+        break;
+      case "wardrobe":
+        box(16, "#6f5133", "#4e3821", "#3b2a19");
+        ctx.strokeStyle = "rgba(20,16,12,0.5)";
+        ctx.beginPath();
+        ctx.moveTo(ox, oy - 15);
+        ctx.lineTo(ox, oy - 6);
+        ctx.stroke();
+        break;
+      case "counter":
+        box(10, "#9c7a4e", "#75592f", "#59431f");
+        ctx.fillStyle = "#3f4a4c";
+        ctx.fillRect(ox - 4, oy - 13, 8, 3);
+        break;
+      default:
+        box(8, "#7d6a4e", "#5c4d38", "#473a29");
+        break;
+    }
+  }
+
+  function drawFolk(
+    ctx: Ctx,
+    state: GameState,
+    world: World,
+    elapsed: number,
+  ): void {
+    for (const f of state.folk) {
+      const pose = folkPose(f, state.clock);
+      const fx = isoX(pose.x, pose.y);
+      const fy = isoY(pose.x, pose.y);
+      if (fx < -50 || fx > VW + 50 || fy < -60 || fy > VH + 60) continue;
+      const dxp = pose.x - state.player.x;
+      const dyp = pose.y - state.player.y;
+      const dist2 = dxp * dxp + dyp * dyp;
+      const look = FOLK_LOOK[f.prof];
+      drawShadow(ctx, fx, fy, 5);
+      const bob = pose.working ? Math.sin(elapsed * 2.6 + f.id) * 0.7 : 0;
+      ctx.fillStyle = look.body;
+      ctx.beginPath();
+      ctx.roundRect(fx - 4.4, fy - 19 + bob, 8.8, 13, 3);
+      ctx.fill();
+      ctx.fillStyle = look.apron;
+      ctx.fillRect(fx - 3.6, fy - 13 + bob, 7.2, 6);
+      ctx.fillStyle = "#c9a67e";
+      ctx.beginPath();
+      ctx.arc(fx, fy - 22 + bob, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = look.hat;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy - 24 + bob, 5.2, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (pose.working) {
+        ctx.strokeStyle = "rgba(240,196,99,0.28)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(fx, fy, 11, 4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (dist2 < 110 * 110) {
+        ctx.font = "600 8.5px -apple-system, BlinkMacSystemFont, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const label = `${f.name}`;
+        const w = ctx.measureText(label).width + 9;
+        ctx.fillStyle = "rgba(13,17,16,0.7)";
+        ctx.beginPath();
+        ctx.roundRect(fx - w / 2, fy - 38, w, 11, 3);
+        ctx.fill();
+        ctx.fillStyle = "#e8dcc0";
+        ctx.fillText(label, fx, fy - 32.5);
+      }
+    }
+  }
+
+  type P = [number, number];
+
+  function drawRoofs(ctx: Ctx, state: GameState, world: World): void {
+    const px = state.player.x;
+    const py = state.player.y;
+    for (const b of world.buildings) {
+      const inX = px >= b.x * TILE && px <= (b.x + b.w) * TILE;
+      const inY = py >= b.y * TILE && py <= (b.y + b.h) * TILE;
+      // Standing inside: the roof comes off and you see the room.
+      if (inX && inY) continue;
+      const x0 = b.x * TILE;
+      const y0 = b.y * TILE;
+      const x1 = (b.x + b.w) * TILE;
+      const y1 = (b.y + b.h) * TILE;
+      const nw: P = [isoX(x0, y0), isoY(x0, y0)];
+      const ne: P = [isoX(x1, y0), isoY(x1, y0)];
+      const se: P = [isoX(x1, y1), isoY(x1, y1)];
+      const sw: P = [isoX(x0, y1), isoY(x0, y1)];
+      if (Math.max(nw[0], ne[0], se[0], sw[0]) < -80) continue;
+      if (Math.min(nw[0], ne[0], se[0], sw[0]) > VW + 80) continue;
+      if (Math.min(nw[1], ne[1], se[1], sw[1]) > VH + 90) continue;
+      if (Math.max(nw[1], ne[1], se[1], sw[1]) < -160) continue;
+
+      const H = 34;
+      const up = (p: P, h: number): P => [p[0], p[1] - h * ISO_K];
+      const t = { nw: up(nw, H), ne: up(ne, H), se: up(se, H), sw: up(sw, H) };
+      const solid = b.kind === "shop" || b.kind === "police" || b.kind === "clinic" || b.kind === "pharmacy";
+      const barn = b.kind === "barn" || b.kind === "warehouse";
+      const wallA = solid ? "#b9a98c" : barn ? "#8a6a45" : "#cdbb98";
+      const wallB = solid ? "#a2947a" : barn ? "#7a5c3c" : "#b8a583";
+      const base = solid ? "#6b6255" : barn ? "#5e4529" : "#6f6353";
+
+      const quad = (pts: P[], fill: string): void => {
+        const p0 = pts[0]!;
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        for (let i = 1; i < pts.length; i++) {
+          const pi = pts[i]!;
+          ctx.lineTo(pi[0], pi[1]);
+        }
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      };
+
+      // east and south walls: the two faces the camera can see
+      quad([t.ne, t.se, se, ne], wallA);
+      quad([t.sw, t.se, se, sw], wallB);
+      // damp baseboard so the building sits on the ground
+      ctx.fillStyle = base;
+      ctx.fillRect(ne[0], ne[1] - 3, se[0] - ne[0], 3);
+      ctx.beginPath();
+      ctx.moveTo(sw[0], sw[1] - 3);
+      ctx.lineTo(se[0], se[1] - 3);
+      ctx.lineTo(se[0], se[1] + 2);
+      ctx.lineTo(sw[0], sw[1] + 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // door on the south wall, where the tile grid opens up
+      const doorMid: P = [isoX(b.doorX, y1), isoY(b.doorX, y1)];
+      const doorW = 11;
+      const doorTop = doorMid[1] - 22 * ISO_K;
+      ctx.fillStyle = "#4a3626";
+      ctx.fillRect(doorMid[0] - doorW, doorTop, doorW * 2, doorMid[1] - doorTop);
+      ctx.fillStyle = "#5d4430";
+      ctx.fillRect(doorMid[0] - doorW + 1.5, doorTop + 1.5, doorW * 2 - 3, doorMid[1] - doorTop - 3);
+      ctx.fillStyle = "#d9b271";
+      ctx.fillRect(doorMid[0] + doorW - 4, doorMid[1] - 9, 1.6, 1.6);
+      // two windows with a warm interior flicker
+      const glow = 0.55 + Math.sin(state.clock * 0.4 + b.id) * 0.12;
+      for (const wx of [b.x + 2, b.x + b.w - 2]) {
+        const wm: P = [isoX(wx * TILE, y1), isoY(wx * TILE, y1)];
+        const wy = wm[1] - 20 * ISO_K;
+        ctx.fillStyle = "#3b2c1e";
+        ctx.fillRect(wm[0] - 5, wy, 10, 8);
+        ctx.fillStyle = `rgba(255,214,138,${glow.toFixed(3)})`;
+        ctx.fillRect(wm[0] - 4, wy + 1, 8, 6);
+        ctx.fillStyle = "rgba(58,40,24,0.85)";
+        ctx.fillRect(wm[0] - 0.6, wy + 1, 1.2, 6);
+      }
+
+      // pitched roof: ridge along the building's long axis
+      const eave = 3;
+      const ymid = (y0 + y1) / 2;
+      const r0: P = [isoX(x0 - eave, ymid), isoY(x0 - eave, ymid) - (H + 20) * ISO_K];
+      const r1: P = [isoX(x1 + eave, ymid), isoY(x1 + eave, ymid) - (H + 20) * ISO_K];
+      const seE: P = [isoX(x1 + eave, y1 + eave), isoY(x1 + eave, y1 + eave) - H * ISO_K];
+      const swE: P = [isoX(x0 - eave, y1 + eave), isoY(x0 - eave, y1 + eave) - H * ISO_K];
+      const neE: P = [isoX(x1 + eave, y0 - eave), isoY(x1 + eave, y0 - eave) - H * ISO_K];
+
+      const roofTop = solid ? "#4a5257" : barn ? "#7c6231" : "#7b4636";
+      const roofDark = solid ? "#343a3e" : barn ? "#5d4925" : "#5c3327";
+      const roofLite = solid ? "#5c666c" : barn ? "#94773c" : "#8f5341";
+
+      // south slope, then the gable end that faces the camera
+      quad([swE, seE, r1, r0], roofTop);
+      quad([neE, seE, r1], roofDark);
+      // shingle courses
+      ctx.strokeStyle = "rgba(20,14,10,0.22)";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      for (let i = 1; i < 5; i++) {
+        const k = i / 5;
+        ctx.moveTo(swE[0] + (r0[0] - swE[0]) * k, swE[1] + (r0[1] - swE[1]) * k);
+        ctx.lineTo(seE[0] + (r1[0] - seE[0]) * k, seE[1] + (r1[1] - seE[1]) * k);
+      }
+      ctx.stroke();
+      // ridge highlight and eave shadow
+      ctx.strokeStyle = roofLite;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(r0[0], r0[1]);
+      ctx.lineTo(r1[0], r1[1]);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(12,10,8,0.22)";
+      ctx.beginPath();
+      ctx.moveTo(swE[0], swE[1]);
+      ctx.lineTo(seE[0], seE[1]);
+      ctx.lineTo(seE[0], seE[1] + 4);
+      ctx.lineTo(swE[0], swE[1] + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      // chimney, with a curl of smoke on cold evenings
+      const chX = isoX(x0 + (x1 - x0) * 0.72, ymid);
+      const chY = isoY(x0 + (x1 - x0) * 0.72, ymid) - (H + 20) * ISO_K;
+      ctx.fillStyle = solid ? "#6d6255" : "#7a5a44";
+      ctx.fillRect(chX - 4, chY - 12, 8, 13);
+      ctx.fillStyle = "#4b4038";
+      ctx.fillRect(chX - 5, chY - 14, 10, 3);
+      if (b.kind === "house" || b.kind === "cabin") {
+        ctx.fillStyle = "rgba(214,214,206,0.16)";
+        for (let i = 0; i < 3; i++) {
+          const s = Math.sin(state.clock * 0.6 + i * 1.7) * 2.5;
+          ctx.beginPath();
+          ctx.arc(chX + s, chY - 18 - i * 6, 2.6 + i * 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
 

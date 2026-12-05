@@ -62,6 +62,12 @@ export const ITEMS: Record<string, ItemDef> = {
   freshVegetables: I("freshVegetables", "Fresh Vegetables", "food", "food", 1),
   dogFood: I("dogFood", "Dog Food", "food", "food", 1),
   militaryRation: I("militaryRation", "Military Ration", "food", "food", 4),
+  bread: I("bread", "Bread Loaf", "food", "food", 1),
+  eggs: I("eggs", "Eggs", "food", "food", 1),
+  fish: I("fish", "Fresh Fish", "food", "food", 1),
+  pumpkin: I("pumpkin", "Pumpkin", "food", "food", 1, { size: 2 }),
+  mushrooms: I("mushrooms", "Mushrooms", "food", "food", 1),
+  cheese: I("cheese", "Cheese Wheel", "food", "food", 2, { size: 2 }),
 
   waterBottle: I("waterBottle", "Water Bottle", "water", "water", 1),
   soda: I("soda", "Soda Can", "water", "water", 1),
@@ -118,6 +124,14 @@ export const ITEMS: Record<string, ItemDef> = {
   scrap: I("scrap", "Scrap Metal", "material", "material", 1),
   cloth: I("cloth", "Cloth", "material", "material", 1),
   wood: I("wood", "Wood", "material", "material", 1),
+  wheat: I("wheat", "Wheat Bundle", "material", "material", 1),
+  flour: I("flour", "Flour Sack", "material", "material", 1, { size: 2 }),
+  herbs: I("herbs", "Herbs", "material", "material", 1),
+
+  // Money is a physical object: you carry it or stack it in a crate.
+  goldCoin: I("goldCoin", "Gold Coin", "material", "material", 1, { size: 0 }),
+  goldBar: I("goldBar", "Gold Bar", "material", "material", 3, { size: 1 }),
+  goldBrick: I("goldBrick", "Gold Brick", "material", "material", 4, { size: 3 }),
   fuel: I("fuel", "Fuel Can", "material", "material", 2),
   nails: I("nails", "Nails", "material", "material", 1),
   rope: I("rope", "Rope", "material", "material", 1),

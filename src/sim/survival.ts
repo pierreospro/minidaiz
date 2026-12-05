@@ -302,6 +302,12 @@ const FOOD_VALUE: Record<string, [number, number]> = {
   riceBag: [52, 2],
   coffee: [16, 0],
   militaryRation: [74, 10],
+  bread: [40, 3],
+  eggs: [22, 4],
+  fish: [30, 4],
+  pumpkin: [26, 3],
+  mushrooms: [14, 2],
+  cheese: [40, 6],
 };
 
 const WATER_VALUE: Record<string, number> = {
@@ -340,6 +346,9 @@ function bestFood(s: GameState): string | null {
   const order = [
     "militaryRation",
     "cookedMeat",
+    "cheese",
+    "bread",
+    "fish",
     "riceBag",
     "cannedBeans",
     "cereal",

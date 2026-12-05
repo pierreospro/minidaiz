@@ -71,6 +71,10 @@ export interface SaveV11 {
   drops: DroppedItem[];
   containers: Array<{ id: number; loot: LootStack[] }>;
   camper?: { stash: LootStack[] };
+  /** Shelves are the world's memory: what each shop still has, and its coin. */
+  shops?: Array<{ id: number; day: number; gold: number; stock: Array<[string, number]> }>;
+  friendship?: Array<[string, number]>;
+  home?: { x: number; y: number; town: string; kind?: string; until?: number } | null;
 }
 
 export function serialize(s: GameState, w: World): string {
@@ -155,6 +159,14 @@ export function serialize(s: GameState, w: World): string {
     drops: s.drops.map((d) => ({ id: d.id, item: d.item, n: d.n, x: d.x, y: d.y })),
     containers: w.containers.map((c) => ({ id: c.id, loot: c.loot.map((x) => ({ id: x.id, n: x.n })) })),
     camper: { stash: s.camper.stash.map((x) => ({ id: x.id, n: x.n })) },
+    shops: s.shops.map((sh) => ({
+      id: sh.id,
+      day: sh.day,
+      gold: sh.gold,
+      stock: Object.keys(sh.stock).map((k) => [k, sh.stock[k] as number] as [string, number]),
+    })),
+    friendship: Object.keys(s.friendship).map((k) => [k, s.friendship[k] as number] as [string, number]),
+    home: s.home ? { ...s.home } : null,
   };
   return JSON.stringify(sv);
 }
@@ -677,4 +689,32 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
       s.camper.stash.push({ id: stack.id, n: Math.floor(stack.n) });
     }
   }
+
+  // Shelves remember what you already bought, and how much coin the keeper has.
+  for (const rec of sv.shops ?? []) {
+    const sh = s.shops.find((x) => x.id === rec.id);
+    if (!sh) continue;
+    sh.day = finite(rec.day) ? Math.max(1, Math.floor(rec.day)) : 1;
+    sh.gold = finite(rec.gold) ? Math.max(0, Math.floor(rec.gold)) : sh.gold;
+    const stock: Record<string, number> = {};
+    for (const [id, n] of rec.stock ?? []) {
+      if (!ITEMS[id] || !finite(n) || n <= 0) continue;
+      stock[id] = Math.floor(n);
+    }
+    sh.stock = stock;
+  }
+  s.friendship = {};
+  for (const [k, v] of sv.friendship ?? []) {
+    if (!finite(v)) continue;
+    s.friendship[k] = Math.max(-50, Math.min(100, Math.round(v)));
+  }
+  s.home = sv.home && finite(sv.home.x) && finite(sv.home.y)
+    ? {
+        x: sv.home.x,
+        y: sv.home.y,
+        town: String(sv.home.town ?? ""),
+        kind: sv.home.kind === "rented" || sv.home.kind === "friend" ? sv.home.kind : "owned",
+        until: finite((sv.home as { until?: number }).until) ? Math.max(0, Math.floor((sv.home as { until?: number }).until as number)) : 0,
+      }
+    : null;
 }

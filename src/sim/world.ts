@@ -128,6 +128,86 @@ export interface Building {
   doorY: number;
 }
 
+export type FurnitureKind =
+  | "bed"
+  | "fridge"
+  | "cooker"
+  | "workbench"
+  | "table"
+  | "shelf"
+  | "counter"
+  | "wardrobe"
+  | "freezer";
+
+export interface Furniture {
+  kind: FurnitureKind;
+  x: number;
+  y: number;
+}
+
+/**
+ * Rooms are furnished, not empty boxes: some houses have a workbench and a
+ * cooker, the shop has a counter, the clinic has beds.
+ */
+export function buildingFurniture(b: Building, seed = 0): Furniture[] {
+  const out: Furniture[] = [];
+  const t = (fx: number, fy: number): { x: number; y: number } => ({
+    x: (b.x + fx) * TILE,
+    y: (b.y + fy) * TILE,
+  });
+  const roll = hash2(b.x, b.y, seed + 991);
+  const put = (kind: FurnitureKind, fx: number, fy: number): void => {
+    const p = t(fx, fy);
+    out.push({ kind, x: p.x, y: p.y });
+  };
+  switch (b.kind) {
+    case "shop":
+      put("counter", 1.9, b.h - 1.7);
+      put("shelf", 1.6, 1.6);
+      put("shelf", b.w - 2.2, 1.6);
+      if (roll > 0.4) put("freezer", b.w - 1.8, 1.6);
+      break;
+    case "clinic":
+    case "pharmacy":
+      put("bed", 1.8, 1.7);
+      put("bed", b.w - 2.2, 1.7);
+      put("shelf", 1.6, b.h - 1.8);
+      if (b.kind === "clinic") put("table", b.w / 2, b.h - 2.6);
+      break;
+    case "house":
+    case "apartment":
+      put("bed", 1.7, 1.7);
+      put("table", b.w / 2, b.h / 2 + 0.4);
+      put("wardrobe", b.w - 1.7, 1.7);
+      if (roll > 0.35) put("fridge", 1.7, b.h - 1.8);
+      if (roll > 0.5) put("cooker", 2.9, b.h - 1.8);
+      if (roll > 0.62) put("workbench", b.w - 1.9, b.h - 1.8);
+      if (roll < 0.3) put("shelf", b.w - 1.8, b.h / 2);
+      break;
+    case "cabin":
+      put("bed", 1.7, 1.6);
+      put("table", b.w / 2, b.h / 2);
+      if (roll > 0.3) put("workbench", b.w - 1.9, 1.7);
+      break;
+    case "police":
+      put("counter", b.w / 2, 1.8);
+      put("shelf", 1.6, b.h - 1.8);
+      put("table", b.w - 2.2, b.h - 2.4);
+      break;
+    case "school":
+      put("table", 1.9, 1.9);
+      put("table", b.w / 2, 1.9);
+      put("table", b.w - 2.1, 1.9);
+      put("shelf", 1.6, b.h - 1.8);
+      break;
+    default:
+      put("shelf", 1.6, 1.6);
+      if (roll > 0.5) put("table", b.w / 2, b.h / 2);
+      break;
+  }
+  return out;
+}
+
 export interface Poi {
   id: number;
   kind: PoiKind;
@@ -600,6 +680,8 @@ export function generateWorld(seed: number): World {
     "military",
   ];
 
+  // Two facing rows on the main street plus a back row of smaller houses, so
+  // a town reads as blocks and alleys rather than three lonely boxes.
   const TOWN_SLOTS: Array<{ x: number; y: number; w: number; h: number; side: "north" | "south" }> = [
     { x: -13, y: -9, w: 6, h: 5, side: "south" },
     { x: -6, y: -10, w: 7, h: 6, side: "south" },
@@ -607,6 +689,21 @@ export function generateWorld(seed: number): World {
     { x: -12, y: 3, w: 6, h: 5, side: "north" },
     { x: -4, y: 4, w: 7, h: 5, side: "north" },
     { x: 5, y: 3, w: 6, h: 4, side: "north" },
+    // back row, north side
+    { x: -15, y: -12, w: 5, h: 3, side: "south" },
+    { x: -9, y: -12, w: 5, h: 3, side: "south" },
+    { x: -3, y: -12, w: 5, h: 3, side: "south" },
+    { x: 3, y: -12, w: 5, h: 3, side: "south" },
+    { x: 9, y: -12, w: 5, h: 3, side: "south" },
+    // back row, south side
+    { x: -15, y: 10, w: 5, h: 3, side: "north" },
+    { x: -9, y: 10, w: 5, h: 3, side: "north" },
+    { x: -3, y: 10, w: 5, h: 3, side: "north" },
+    { x: 3, y: 10, w: 5, h: 3, side: "north" },
+    { x: 9, y: 10, w: 5, h: 3, side: "north" },
+    // east end, so the street does not just stop
+    { x: 10, y: -9, w: 5, h: 6, side: "south" },
+    { x: 10, y: 4, w: 5, h: 5, side: "north" },
   ];
 
   const createBuilding = (
@@ -745,14 +842,15 @@ export function generateWorld(seed: number): World {
     [-320, 20, "Fairview"],
   ];
   let townsPlaced = 0;
-  for (const [dx, dy, name] of TOWN_ANCHORS) {
-    if (townsPlaced >= 6) break;
+  const townClear = (tx: number, ty: number, r: number): boolean =>
+    !pois.some((p) => Math.hypot(p.x / TILE - tx, p.y / TILE - ty) < r);
+  const tryTown = (dx: number, dy: number, name: string, minLand: number, clear: number): boolean => {
     const tx = cx + dx;
     const ty = cy + dy;
-    if (tx < 40 || ty < 40 || tx >= WORLD_TILES - 40 || ty >= WORLD_TILES - 40) continue;
-    if (pois.some((p) => Math.hypot(p.x / TILE - tx, p.y / TILE - ty) < 42)) continue;
+    if (tx < 40 || ty < 40 || tx >= WORLD_TILES - 40 || ty >= WORLD_TILES - 40) return false;
+    if (!townClear(tx, ty, clear)) return false;
     const center = findLand(tx, ty, 36);
-    if (!center) continue;
+    if (!center) return false;
     let land = 0;
     let total = 0;
     for (let y = center.ty - 12; y <= center.ty + 12; y++) {
@@ -761,9 +859,22 @@ export function generateWorld(seed: number): World {
         if (isLand(tiles[y * WORLD_TILES + x] as number)) land++;
       }
     }
-    if (land / total < 0.62) continue;
+    if (land / total < minLand) return false;
     buildTown(center.tx, center.ty, name);
     townsPlaced++;
+    return true;
+  };
+  // A town is where the run starts, so a world without one is unplayable: try
+  // the anchors properly, then once more with a looser coast/clearance test
+  // rather than silently handing back an empty map.
+  for (const [dx, dy, name] of TOWN_ANCHORS) {
+    if (townsPlaced >= 6) break;
+    tryTown(dx, dy, name, 0.62, 30);
+  }
+  if (townsPlaced === 0) {
+    for (const [dx, dy, name] of TOWN_ANCHORS) {
+      if (tryTown(dx, dy, name, 0.3, 26)) break;
+    }
   }
 
   for (let x = 60; x < WORLD_TILES - 60; x += 41) {

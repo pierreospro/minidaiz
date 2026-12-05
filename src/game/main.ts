@@ -85,6 +85,27 @@ import {
   traderPos,
 } from "../sim/people";
 import {
+  buyGood,
+  sellGood,
+  sellRows,
+  shopRows,
+  syncShop,
+  type Shop,
+} from "../sim/shops";
+import { addFriendship, chatter, folkNear, friendTitle, professionLabel } from "../sim/townsfolk";
+import {
+  FRIEND_GATE,
+  canRentRoom,
+  canStayWith,
+  claimPlot,
+  claimWild,
+  homeLabel,
+  rentRoom,
+  stayWith,
+} from "../sim/housing";
+import { goldTotal } from "../sim/economy";
+import { buildingFurniture, type FurnitureKind } from "../sim/world";
+import {
   BUILDS,
   build as placeStructure,
   canAfford,
@@ -243,6 +264,9 @@ function bindPedal(el: HTMLButtonElement | null, set: (on: boolean) => void): vo
 const audio = createAudio();
 const tradeEl = document.getElementById("trade");
 const tradeListEl = document.getElementById("tradelist");
+  const tradeTitleEl = document.getElementById("tradetitle");
+  const tradeSubEl = document.getElementById("tradesub");
+  let activeShop: Shop | null = null;
 const tradeClose = document.getElementById("tradeclose") as HTMLButtonElement | null;
 const questBtn = document.getElementById("questbtn") as HTMLButtonElement | null;
 const killsEl = document.getElementById("kills");
@@ -288,6 +312,9 @@ const moreInstall = document.getElementById("moreInstall") as HTMLButtonElement 
 const moreHelp = document.getElementById("moreHelp") as HTMLButtonElement | null;
 const moreMap = document.getElementById("moreMap") as HTMLButtonElement | null;
 const moreLight = document.getElementById("moreLight") as HTMLButtonElement | null;
+const moreLot = document.getElementById("moreLot") as HTMLButtonElement | null;
+const moreClaim = document.getElementById("moreClaim") as HTMLButtonElement | null;
+const moreSub = document.getElementById("moresub");
 const helpEl = document.getElementById("help");
 const helpsheet = document.getElementById("helpsheet");
 const helpClose = document.getElementById("helpclose") as HTMLButtonElement | null;
@@ -498,9 +525,89 @@ function start(ctx: CanvasRenderingContext2D): void {
   let lootSource: LootSource | null = null;
   const iconUrls = new Map<string, string>();
 
+  function tradeHead(text: string): void {
+    if (!tradeListEl) return;
+    const h = document.createElement("div");
+    h.className = "craft-head";
+    h.textContent = text;
+    tradeListEl.appendChild(h);
+  }
+
   function refreshTradeList(): void {
     if (!tradeListEl) return;
     tradeListEl.textContent = "";
+    const shop = activeShop;
+    if (shop) {
+      syncShop(shop, state.day);
+      if (tradeTitleEl) tradeTitleEl.textContent = shop.name;
+      if (tradeSubEl) {
+        tradeSubEl.textContent = `${goldTotal(state.inventory)} gold on you - the keeper holds ${Math.floor(shop.gold)} gold`;
+      }
+      tradeHead("For sale");
+      for (const row of shopRows(shop, state.day)) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "build-row";
+        b.disabled = row.stock <= 0 || goldTotal(state.inventory) < row.price;
+        const left = document.createElement("span");
+        const nm = document.createElement("div");
+        nm.className = "bn";
+        nm.textContent = itemName(row.id);
+        const meta = document.createElement("div");
+        meta.className = "bc";
+        meta.textContent = row.stock > 0 ? `${row.stock} of ${row.capped} left` : "sold out";
+        left.append(nm, meta);
+        const price = document.createElement("span");
+        price.className = "bd";
+        price.textContent = `${row.price} gold`;
+        b.append(left, price);
+        b.addEventListener("click", () => {
+          const r = buyGood(shop, state.inventory, row.id, 1, state.day);
+          showToast(r.msg);
+          refreshTradeList();
+          refreshHud();
+          save();
+        });
+        tradeListEl.appendChild(b);
+      }
+      tradeHead("Sell");
+      const sells = sellRows(shop, state.inventory);
+      if (sells.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "inv-empty";
+        empty.textContent = "Nothing in the bag worth selling.";
+        tradeListEl.appendChild(empty);
+      }
+      for (const row of sells.slice(0, 20)) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "build-row";
+        b.disabled = shop.gold < row.price;
+        const left = document.createElement("span");
+        const nm = document.createElement("div");
+        nm.className = "bn";
+        nm.textContent = itemName(row.id);
+        const meta = document.createElement("div");
+        meta.className = "bc";
+        meta.textContent = `you carry ${row.have}`;
+        left.append(nm, meta);
+        const price = document.createElement("span");
+        price.className = "bd";
+        price.textContent = `${row.price} gold`;
+        b.append(left, price);
+        b.addEventListener("click", () => {
+          const r = sellGood(shop, state.inventory, row.id, 1, state.day);
+          showToast(r.msg);
+          refreshTradeList();
+          refreshHud();
+          save();
+        });
+        tradeListEl.appendChild(b);
+      }
+      return;
+    }
+    if (tradeTitleEl) tradeTitleEl.textContent = "Trader";
+    if (tradeSubEl) tradeSubEl.textContent = "Scrap, cloth and food for what keeps you alive.";
     TRADES.forEach((t, i) => {
       const row = document.createElement("button");
       row.type = "button";
@@ -550,6 +657,7 @@ function start(ctx: CanvasRenderingContext2D): void {
 
   function toggleTrade(open = !tradeOpen): void {
     if (open) input.reset();
+    if (!open) activeShop = null;
     tradeOpen = open;
     if (tradeOpen && inventoryOpen) toggleInventory(false);
     if (tradeOpen && moreOpen) toggleMore(false);
@@ -1019,7 +1127,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     const prog = xpProgress(state.xp);
     const cap = capacityOf(state.equipment, carryBonus(prog.level));
     const used = carriedSize(state.inventory);
-    invSummary.textContent = `Lv ${prog.level} - ${Math.round(used)}/${cap} carried - ${bloodLitres(state)} L blood - ${guns}/3 guns - ${reputationLine(state)} (${state.reputation})`;
+    invSummary.textContent = `Lv ${prog.level} - ${Math.round(used)}/${cap} carried - ${goldTotal(state.inventory)} gold - ${bloodLitres(state)} L blood - ${guns}/3 guns - ${reputationLine(state)} (${state.reputation})`;
     if (invCraft) {
       const cloth = state.inventory.cloth ?? 0;
       invCraft.disabled = !canCraft(state, "bandage");
@@ -1130,6 +1238,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     moreOpen = open;
     if (moreEl) moreEl.classList.toggle("show", moreOpen);
     if (!moreOpen) return;
+    if (moreSub) moreSub.textContent = `Home: ${homeLabel(state)}. ${Math.floor(state.clock / 60)}:${String(Math.floor(state.clock % 60)).padStart(2, "0")}, day ${state.day}.`;
     if (buildOpen) toggleBuild(false);
     if (tradeOpen) toggleTrade(false);
     if (inventoryOpen) toggleInventory(false);
@@ -1274,6 +1383,26 @@ function start(ctx: CanvasRenderingContext2D): void {
     moreMap.addEventListener("click", () => {
       toggleMore(false);
       toggleMap(true);
+    });
+  }
+  if (moreLot) {
+    moreLot.addEventListener("click", () => {
+      const r = claimPlot(state, world);
+      showToast(r.msg);
+      if (r.ok) {
+        toggleMore(false);
+        afterUse();
+      }
+    });
+  }
+  if (moreClaim) {
+    moreClaim.addEventListener("click", () => {
+      const r = claimWild(state, world);
+      showToast(r.msg);
+      if (r.ok) {
+        toggleMore(false);
+        afterUse();
+      }
     });
   }
   if (moreLight) {
@@ -1638,6 +1767,8 @@ function start(ctx: CanvasRenderingContext2D): void {
     | { kind: "vehicle"; label: string; verb: string }
     | { kind: "dog"; label: string; verb: string }
     | { kind: "trader"; label: string; verb: string }
+    | { kind: "folk"; id: number; act: "trade" | "talk" | "rent" | "stay"; label: string; verb: string }
+    | { kind: "furn"; fk: "cooker" | "workbench" | "bed"; label: string; verb: string }
     | { kind: "villager"; id: number; label: string; verb: string }
     | { kind: "cook"; label: string; verb: string }
     | { kind: "sleep"; label: string; verb: string }
@@ -1724,6 +1855,22 @@ function start(ctx: CanvasRenderingContext2D): void {
     save();
   }
 
+  function nearestFurniture(): { kind: FurnitureKind; x: number; y: number } | null {
+    let best: { kind: FurnitureKind; x: number; y: number } | null = null;
+    let bestD = 30 * 30;
+    for (const b of world.buildings) {
+      if (Math.abs(b.doorX - state.player.x) > 280 || Math.abs(b.doorY - state.player.y) > 280) continue;
+      for (const f of buildingFurniture(b, world.seed)) {
+        const d = (f.x - state.player.x) ** 2 + (f.y - state.player.y) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = { kind: f.kind, x: f.x, y: f.y };
+        }
+      }
+    }
+    return best;
+  }
+
   function interactionTarget(): Interaction {
     if (state.camper.inside) return camperTarget();
     const drop = nearestDrop(state);
@@ -1736,6 +1883,23 @@ function start(ctx: CanvasRenderingContext2D): void {
       return { kind: "body", id: z.id, label: `Loot ${ZOMBIE_NAME[z.kind].toLowerCase()} body`, verb: "Loot" };
     }
     if (state.driving) return { kind: "vehicle", label: "Get out", verb: "Exit" };
+    // People come first: a shopkeeper stands behind a counter, and the counter
+    // should not swallow the conversation.
+    const near = folkNear(state.folk, state.player.x, state.player.y, state.clock, 34);
+    if (near) {
+      const f = near.folk;
+      if (f.prof === "innkeeper") {
+        const room = canRentRoom(state, f);
+        return { kind: "folk", id: f.id, act: "rent", label: `Rent a room from ${f.name} (${room.cost} gold)`, verb: "Rent" };
+      }
+      if (f.shop >= 0 && state.shops.some((sh) => sh.id === f.shop)) {
+        return { kind: "folk", id: f.id, act: "trade", label: `Trade with ${f.name} (${professionLabel(f.prof)})`, verb: "Trade" };
+      }
+      if (canStayWith(state, f).ok) {
+        return { kind: "folk", id: f.id, act: "stay", label: `Ask ${f.name} to put you up`, verb: "Ask" };
+      }
+      return { kind: "folk", id: f.id, act: "talk", label: `Talk to ${f.name} (${professionLabel(f.prof)})`, verb: "Talk" };
+    }
     const idx = nearestContainer(state, world);
     const truck = nearestVehicle(state);
     if (idx >= 0 && truck) {
@@ -1751,6 +1915,14 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (truck) return { kind: "vehicle", label: `Enter ${vehicleName(truck).toLowerCase()}`, verb: "Enter" };
     if (nearDog(state) && state.dog && !state.dog.recruited) {
       return { kind: "dog", label: "Feed the dog", verb: "Feed" };
+    }
+    const furn = nearestFurniture();
+    if (furn) {
+      if (furn.kind === "cooker") {
+        return { kind: "furn", fk: "cooker", label: (state.inventory.rawMeat ?? 0) > 0 ? "Cook on the cooker" : "Warm by the cooker", verb: "Use" };
+      }
+      if (furn.kind === "workbench") return { kind: "furn", fk: "workbench", label: "Use the workbench", verb: "Craft" };
+      if (furn.kind === "bed") return { kind: "furn", fk: "bed", label: "Sleep in the bed", verb: "Sleep" };
     }
     const townTrader = nearestTrader(world, state.player.x, state.player.y);
     if (townTrader) return { kind: "trader", label: `Trade with ${townTrader.name}`, verb: "Trade" };
@@ -1850,7 +2022,54 @@ function start(ctx: CanvasRenderingContext2D): void {
       return;
     }
     if (target.kind === "trader") {
+      activeShop = null;
       toggleTrade(true);
+      return;
+    }
+    if (target.kind === "folk") {
+      const f = state.folk.find((x) => x.id === target.id);
+      if (!f) return;
+      if (target.act === "rent") {
+        const r = rentRoom(state, f);
+        showToast(r.msg);
+        if (r.ok) afterUse();
+        return;
+      }
+      if (target.act === "stay") {
+        const r = stayWith(state, f);
+        showToast(r.msg);
+        if (r.ok) afterUse();
+        return;
+      }
+      if (target.act === "trade" && f.shop >= 0) {
+        const keeper = state.shops.find((sh) => sh.id === f.shop);
+        if (keeper) {
+          activeShop = keeper;
+          toggleTrade(true);
+          return;
+        }
+      }
+      const v = addFriendship(state, f, 2);
+      state.notices.push(`${f.name} (${friendTitle(v)}): ${chatter(f, state.clock)}`);
+      afterUse();
+      return;
+    }
+    if (target.kind === "furn") {
+      if (target.fk === "cooker") {
+        if ((state.inventory.rawMeat ?? 0) > 0) cook(state);
+        else warmUp(state);
+      } else if (target.fk === "workbench") {
+        toggleCraft(true);
+        return;
+      } else {
+        const check = canSleep(state);
+        if (!check.ok) {
+          showToast(check.reason);
+          return;
+        }
+        sleepUntilMorning(state);
+      }
+      afterUse();
       return;
     }
     if (target.kind === "villager") {
