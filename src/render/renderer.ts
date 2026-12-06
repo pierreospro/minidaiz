@@ -1418,140 +1418,302 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   type P = [number, number];
 
   function drawRoofs(ctx: Ctx, state: GameState, world: World): void {
-    const px = state.player.x;
-    const py = state.player.y;
+    const pxw = state.player.x;
+    const pyw = state.player.y;
+    type V2 = [number, number];
+    const lerp2 = (a: V2, b: V2, t: number): V2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const poly = (pts: V2[], fill: string): void => {
+      if (pts.length < 3) return;
+      ctx.beginPath();
+      ctx.moveTo(pts[0]![0], pts[0]![1]);
+      for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k]![0], pts[k]![1]);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+    const line = (a: V2, b: V2, color: string, w: number): void => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
+    };
+
     for (const b of world.buildings) {
-      const inX = px >= b.x * TILE && px <= (b.x + b.w) * TILE;
-      const inY = py >= b.y * TILE && py <= (b.y + b.h) * TILE;
+      const inX = pxw >= b.x * TILE && pxw <= (b.x + b.w) * TILE;
+      const inY = pyw >= b.y * TILE && pyw <= (b.y + b.h) * TILE;
       // Standing inside: the roof comes off and you see the room.
       if (inX && inY) continue;
       const x0 = b.x * TILE;
       const y0 = b.y * TILE;
       const x1 = (b.x + b.w) * TILE;
       const y1 = (b.y + b.h) * TILE;
-      const nw: P = [isoX(x0, y0), isoY(x0, y0)];
-      const ne: P = [isoX(x1, y0), isoY(x1, y0)];
-      const se: P = [isoX(x1, y1), isoY(x1, y1)];
-      const sw: P = [isoX(x0, y1), isoY(x0, y1)];
-      if (Math.max(nw[0], ne[0], se[0], sw[0]) < -80) continue;
-      if (Math.min(nw[0], ne[0], se[0], sw[0]) > VW + 80) continue;
-      if (Math.min(nw[1], ne[1], se[1], sw[1]) > VH + 90) continue;
-      if (Math.max(nw[1], ne[1], se[1], sw[1]) < -160) continue;
+      const nw: V2 = [isoX(x0, y0), isoY(x0, y0)];
+      const ne: V2 = [isoX(x1, y0), isoY(x1, y0)];
+      const se: V2 = [isoX(x1, y1), isoY(x1, y1)];
+      const sw: V2 = [isoX(x0, y1), isoY(x0, y1)];
+      if (Math.max(nw[0], ne[0], se[0], sw[0]) < -120) continue;
+      if (Math.min(nw[0], ne[0], se[0], sw[0]) > VW + 120) continue;
+      if (Math.min(nw[1], ne[1], se[1], sw[1]) > VH + 120) continue;
+      if (Math.max(nw[1], ne[1], se[1], sw[1]) < -220) continue;
 
       const H = 68;
-      const up = (p: P, h: number): P => [p[0], p[1] - h * ISO_K];
-      const t = { nw: up(nw, H), ne: up(ne, H), se: up(se, H), sw: up(sw, H) };
+      const up = (p: V2, h: number): V2 => [p[0], p[1] - h * ISO_K];
+      const tne = up(ne, H);
+      const tse = up(se, H);
+      const tsw = up(sw, H);
+      const tnw = up(nw, H);
+
       const solid = b.kind === "shop" || b.kind === "police" || b.kind === "clinic" || b.kind === "pharmacy";
       const barn = b.kind === "barn" || b.kind === "warehouse";
-      const wallA = solid ? "#b9a98c" : barn ? "#8a6a45" : "#cdbb98";
-      const wallB = solid ? "#a2947a" : barn ? "#7a5c3c" : "#b8a583";
-      const base = solid ? "#6b6255" : barn ? "#5e4529" : "#6f6353";
+      const brick = b.kind === "apartment" || b.kind === "school" || b.kind === "police";
+      const tone = hash2(b.id * 13 + 5, b.x, b.y);
 
-      const quad = (pts: P[], fill: string): void => {
-        const p0 = pts[0]!;
-        ctx.beginPath();
-        ctx.moveTo(p0[0], p0[1]);
-        for (let i = 1; i < pts.length; i++) {
-          const pi = pts[i]!;
-          ctx.lineTo(pi[0], pi[1]);
+      // ---- contact shadow: buildings must sit in the dirt, not float ----
+      ctx.save();
+      ctx.globalAlpha = 0.16;
+      poly(
+        [
+          [ne[0] + 6, ne[1] + 5],
+          [se[0] + 9, se[1] + 7],
+          [sw[0] - 4, sw[1] + 6],
+          [sw[0] - 5, sw[1] + 1],
+          [se[0] + 3, se[1] + 2],
+        ],
+        "#000000",
+      );
+      ctx.restore();
+
+      // ---- wall faces: two visible sides with siding, plinth and trim ----
+      const faceWall = (p0: V2, p1: V2, p3: V2, p2: V2, side: number): ((u: number, v: number) => V2) => {
+        const at = (u: number, v: number): V2 => lerp2(lerp2(p0, p1, u), lerp2(p3, p2, u), v);
+        const lit = side === 0;
+        const wall = barn ? (lit ? "#8d6c46" : "#7a5a38") : solid || brick ? (lit ? "#c3b394" : "#a99a7e") : lit ? "#d0bd99" : "#b6a480";
+        poly([p0, p1, p2, p3], wall);
+
+        // ambient occlusion under the eaves and at the foot
+        ctx.save();
+        ctx.globalAlpha = 0.22;
+        poly([at(0, 0), at(1, 0), at(1, 0.1), at(0, 0.1)], "#100c08");
+        ctx.globalAlpha = 0.18;
+        poly([at(0, 0.9), at(1, 0.9), at(1, 1), at(0, 1)], "#120d08");
+        ctx.restore();
+
+        // siding: planks on timber, courses on brick/plaster
+        const rows = brick ? 12 : barn ? 9 : 7;
+        for (let r = 1; r < rows; r++) {
+          const v = r / rows;
+          const dark = brick && r % 1 === 0 ? 0.3 : barn ? 0.26 : 0.2;
+          ctx.globalAlpha = dark;
+          line(at(0, v), at(1, v), "#2a1f14", 0.8);
+          ctx.globalAlpha = 1;
         }
-        ctx.closePath();
-        ctx.fillStyle = fill;
-        ctx.fill();
+        if (brick) {
+          for (let r = 0; r < rows; r++) {
+            const v0 = r / rows;
+            const v1 = (r + 1) / rows;
+            const off = r % 2 === 0 ? 0 : 0.5;
+            for (let c = 0; c < 6; c++) {
+              const u = (c + off) / 6;
+              if (u <= 0 || u >= 1) continue;
+              ctx.globalAlpha = 0.22;
+              line(at(u, v0), at(u, v1), "#3a2c1e", 0.8);
+              ctx.globalAlpha = 1;
+            }
+          }
+        }
+        // vertical corner boards
+        ctx.globalAlpha = 0.3;
+        line(at(0.006, 0), at(0.006, 1), lit ? "#f2e6c8" : "#d8c9a6", 2.2);
+        line(at(0.994, 0), at(0.994, 1), lit ? "#3a2c1e" : "#2b2016", 2);
+        ctx.globalAlpha = 1;
+        // plinth
+        poly([at(0, 0.955), at(1, 0.955), at(1, 1), at(0, 1)], solid ? "#5f574b" : barn ? "#4c3a22" : "#6a5d4a");
+        // grime streaks under the eaves
+        for (let g = 0; g < 5; g++) {
+          const gu = 0.1 + ((b.id * 7 + g * 13) % 80) / 100;
+          ctx.globalAlpha = 0.12;
+          line(at(gu, 0.1), at(gu, 0.45 + ((g * 37) % 30) / 100), "#241a10", 1.4 + (g % 3));
+          ctx.globalAlpha = 1;
+        }
+        return at;
       };
 
-      // east and south walls: the two faces the camera can see
-      quad([t.ne, t.se, se, ne], wallA);
-      quad([t.sw, t.se, se, sw], wallB);
-      // damp baseboard so the building sits on the ground
-      ctx.fillStyle = base;
-      ctx.fillRect(ne[0], ne[1] - 3, se[0] - ne[0], 3);
+      const eastAt = faceWall(tne, tse, ne, se, 0);
+      const southAt = faceWall(tsw, tse, sw, se, 1);
+
+      // ---- windows ----
+      const winAt = (at: (u: number, v: number) => V2, u: number): void => {
+        const hw = 0.055;
+        const v0 = 0.26;
+        const v1 = 0.62;
+        const corners = [at(u - hw, v0), at(u + hw, v0), at(u + hw, v1), at(u - hw, v1)];
+        poly(corners, "#4b3a29");
+        const g0 = at(u - hw + 0.012, v0 + 0.04);
+        const g1 = at(u + hw - 0.012, v0 + 0.04);
+        const g2 = at(u + hw - 0.012, v1 - 0.02);
+        const g3 = at(u - hw + 0.012, v1 - 0.02);
+        const night = nightAmount(state.clock);
+        const warm = night > 0.25 && b.kind !== "barn" && b.kind !== "warehouse";
+        const grad = ctx.createLinearGradient(g0[0], g0[1], g3[0], g3[1]);
+        if (warm) {
+          grad.addColorStop(0, "#f0c274");
+          grad.addColorStop(1, "#c98f42");
+        } else {
+          grad.addColorStop(0, "#6d7d84");
+          grad.addColorStop(0.5, "#4c5a63");
+          grad.addColorStop(1, "#33404a");
+        }
+        poly([g0, g1, g2, g3], "#000000");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(g0[0], g0[1]);
+        ctx.lineTo(g1[0], g1[1]);
+        ctx.lineTo(g2[0], g2[1]);
+        ctx.lineTo(g3[0], g3[1]);
+        ctx.closePath();
+        ctx.fill();
+        // reflection streak
+        ctx.globalAlpha = 0.18;
+        poly([at(u - hw + 0.02, v0 + 0.1), at(u - hw + 0.035, v0 + 0.1), at(u + hw - 0.03, v1 - 0.06), at(u + hw - 0.05, v1 - 0.06)], "#e8f2f4");
+        ctx.globalAlpha = 1;
+        // muntins
+        line(at(u, v0 + 0.04), at(u, v1 - 0.02), "rgba(38,28,18,0.9)", 1.2);
+        line(at(u - hw + 0.012, (v0 + v1) / 2), at(u + hw - 0.012, (v0 + v1) / 2), "rgba(38,28,18,0.9)", 1.2);
+        // sill + lintel
+        poly([at(u - hw - 0.012, v1 - 0.005), at(u + hw + 0.012, v1 - 0.005), at(u + hw + 0.012, v1 + 0.02), at(u - hw - 0.012, v1 + 0.02)], "#e2d3b2");
+        poly([at(u - hw - 0.01, v0 - 0.03), at(u + hw + 0.01, v0 - 0.03), at(u + hw + 0.01, v0), at(u - hw - 0.01, v0)], "#3d2e1f");
+        // shutters
+        if (!solid && !barn) {
+          poly([at(u - hw - 0.06, v0 + 0.01), at(u - hw - 0.018, v0 + 0.01), at(u - hw - 0.018, v1), at(u - hw - 0.06, v1)], "#5a4326");
+          poly([at(u + hw + 0.018, v0 + 0.01), at(u + hw + 0.06, v0 + 0.01), at(u + hw + 0.06, v1), at(u + hw + 0.018, v1)], "#5a4326");
+        }
+      };
+
+      const wCountE = Math.max(1, Math.round((b.h * TILE) / 120));
+      const wCountS = Math.max(1, Math.round((b.w * TILE) / 120));
+      for (let k = 0; k < wCountE; k++) winAt(eastAt, (k + 0.5) / wCountE);
+      for (let k = 0; k < wCountS; k++) winAt(southAt, (k + 0.5) / wCountS);
+
+      // ---- door on the south face ----
+      const doorU = Math.min(0.85, Math.max(0.15, (b.doorX - x0) / Math.max(1, x1 - x0)));
+      const dHalf = 0.045;
+      const dv0 = 0.55;
+      const d0 = southAt(doorU - dHalf, dv0);
+      const d1 = southAt(doorU + dHalf, dv0);
+      const d2 = southAt(doorU + dHalf, 1);
+      const d3 = southAt(doorU - dHalf, 1);
+      poly([d0, d1, d2, d3], "#3a2a1b");
+      poly([southAt(doorU - dHalf + 0.008, dv0 + 0.02), southAt(doorU + dHalf - 0.008, dv0 + 0.02), southAt(doorU + dHalf - 0.008, 0.985), southAt(doorU - dHalf + 0.008, 0.985)], barn ? "#6b5232" : "#5b4530");
+      // panels
+      ctx.globalAlpha = 0.4;
+      line(southAt(doorU, dv0 + 0.04), southAt(doorU, 0.98), "#2c2015", 1);
+      for (const vv of [0.68, 0.86]) line(southAt(doorU - dHalf + 0.01, vv), southAt(doorU + dHalf - 0.01, vv), "#2c2015", 1);
+      ctx.globalAlpha = 1;
+      // knob + step + awning
+      const knob = southAt(doorU + dHalf - 0.016, 0.78);
+      ctx.fillStyle = "#e0be7c";
       ctx.beginPath();
-      ctx.moveTo(sw[0], sw[1] - 3);
-      ctx.lineTo(se[0], se[1] - 3);
-      ctx.lineTo(se[0], se[1] + 2);
-      ctx.lineTo(sw[0], sw[1] + 2);
-      ctx.closePath();
+      ctx.arc(knob[0], knob[1], 1.3, 0, Math.PI * 2);
       ctx.fill();
+      poly([southAt(doorU - dHalf - 0.02, 0.995), southAt(doorU + dHalf + 0.02, 0.995), southAt(doorU + dHalf + 0.03, 1.02), southAt(doorU - dHalf - 0.03, 1.02)], "#8d8577");
+      poly([southAt(doorU - dHalf - 0.025, dv0 - 0.045), southAt(doorU + dHalf + 0.025, dv0 - 0.045), southAt(doorU + dHalf + 0.02, dv0 - 0.01), southAt(doorU - dHalf - 0.02, dv0 - 0.01)], "rgba(30,22,14,0.55)");
 
-      // door on the south wall, where the tile grid opens up
-      const doorMid: P = [isoX(b.doorX, y1), isoY(b.doorX, y1)];
-      const doorW = 11;
-      const doorTop = doorMid[1] - 44 * ISO_K;
-      ctx.fillStyle = "#4a3626";
-      ctx.fillRect(doorMid[0] - doorW, doorTop, doorW * 2, doorMid[1] - doorTop);
-      ctx.fillStyle = "#5d4430";
-      ctx.fillRect(doorMid[0] - doorW + 1.5, doorTop + 1.5, doorW * 2 - 3, doorMid[1] - doorTop - 3);
-      ctx.fillStyle = "#d9b271";
-      ctx.fillRect(doorMid[0] + doorW - 4, doorMid[1] - 9, 1.6, 1.6);
-      // two windows with a warm interior flicker
-      const glow = 0.55 + Math.sin(state.clock * 0.4 + b.id) * 0.12;
-      for (const wx of [b.x + 2, b.x + b.w - 2]) {
-        const wm: P = [isoX(wx * TILE, y1), isoY(wx * TILE, y1)];
-        const wy = wm[1] - 40 * ISO_K;
-        ctx.fillStyle = "#3b2c1e";
-        ctx.fillRect(wm[0] - 5, wy, 10, 8);
-        ctx.fillStyle = `rgba(255,214,138,${glow.toFixed(3)})`;
-        ctx.fillRect(wm[0] - 4, wy + 1, 8, 6);
-        ctx.fillStyle = "rgba(58,40,24,0.85)";
-        ctx.fillRect(wm[0] - 0.6, wy + 1, 1.2, 6);
-      }
-
-      // pitched roof: ridge along the building's long axis
-      const eave = 3;
+      // ---- roof: ridge along x, gable facing the camera ----
+      const eave = 5;
       const ymid = (y0 + y1) / 2;
-      const r0: P = [isoX(x0 - eave, ymid), isoY(x0 - eave, ymid) - (H + 40) * ISO_K];
-      const r1: P = [isoX(x1 + eave, ymid), isoY(x1 + eave, ymid) - (H + 40) * ISO_K];
-      const seE: P = [isoX(x1 + eave, y1 + eave), isoY(x1 + eave, y1 + eave) - H * ISO_K];
-      const swE: P = [isoX(x0 - eave, y1 + eave), isoY(x0 - eave, y1 + eave) - H * ISO_K];
-      const neE: P = [isoX(x1 + eave, y0 - eave), isoY(x1 + eave, y0 - eave) - H * ISO_K];
+      const rH = H + 46;
+      const rA: V2 = [isoX(x0 - eave, ymid), isoY(x0 - eave, ymid) - rH * ISO_K];
+      const rB: V2 = [isoX(x1 + eave, ymid), isoY(x1 + eave, ymid) - rH * ISO_K];
+      const swE: V2 = [isoX(x0 - eave, y1 + eave), isoY(x0 - eave, y1 + eave) - H * ISO_K];
+      const seE: V2 = [isoX(x1 + eave, y1 + eave), isoY(x1 + eave, y1 + eave) - H * ISO_K];
+      const neE: V2 = [isoX(x1 + eave, y0 - eave), isoY(x1 + eave, y0 - eave) - H * ISO_K];
 
-      const roofTop = solid ? "#4a5257" : barn ? "#7c6231" : "#7b4636";
-      const roofDark = solid ? "#343a3e" : barn ? "#5d4925" : "#5c3327";
-      const roofLite = solid ? "#5c666c" : barn ? "#94773c" : "#8f5341";
+      const roofTop = solid ? "#4c545a" : barn ? "#7d6332" : tone > 0.5 ? "#7d4736" : "#6f4232";
+      const roofDark = solid ? "#343a3e" : barn ? "#55421f" : "#4d2b20";
+      const roofLite = solid ? "#616b71" : barn ? "#96803f" : "#8f5341";
 
-      // south slope, then the gable end that faces the camera
-      quad([swE, seE, r1, r0], roofTop);
-      quad([neE, seE, r1], roofDark);
-      // shingle courses
-      ctx.strokeStyle = "rgba(20,14,10,0.22)";
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      for (let i = 1; i < 5; i++) {
-        const k = i / 5;
-        ctx.moveTo(swE[0] + (r0[0] - swE[0]) * k, swE[1] + (r0[1] - swE[1]) * k);
-        ctx.lineTo(seE[0] + (r1[0] - seE[0]) * k, seE[1] + (r1[1] - seE[1]) * k);
+      // south slope, shaded in courses
+      poly([swE, seE, rB, rA], roofTop);
+      const courses = 9;
+      for (let i = 1; i < courses; i++) {
+        const k = i / courses;
+        const a1 = lerp2(swE, rA, k);
+        const b1 = lerp2(seE, rB, k);
+        ctx.globalAlpha = i % 2 === 0 ? 0.16 : 0.1;
+        line(a1, b1, "#150f0a", 1);
+        ctx.globalAlpha = 1;
       }
-      ctx.stroke();
-      // ridge highlight and eave shadow
-      ctx.strokeStyle = roofLite;
-      ctx.lineWidth = 1.4;
+      // staggered shingle tabs
+      for (let i = 0; i < courses; i++) {
+        const k0 = i / courses;
+        const k1 = (i + 1) / courses;
+        const a0 = lerp2(swE, rA, k0);
+        const b0 = lerp2(seE, rB, k0);
+        const a1 = lerp2(swE, rA, k1);
+        const b1 = lerp2(seE, rB, k1);
+        const n = 14;
+        for (let s = 0; s < n; s++) {
+          const u = (s + (i % 2 ? 0.5 : 0)) / n;
+          if (u <= 0.02 || u >= 0.98) continue;
+          const t0 = lerp2(a0, b0, u);
+          const t1 = lerp2(a1, b1, u);
+          ctx.globalAlpha = 0.13;
+          line(t0, t1, "#1a120c", 0.8);
+          ctx.globalAlpha = 1;
+        }
+        // a few broken/missing shingles for wear
+        if ((b.id + i) % 4 === 0) {
+          const u = 0.2 + ((b.id * 7 + i * 11) % 60) / 100;
+          const p0 = lerp2(a1, b1, u);
+          const p1 = lerp2(a1, b1, Math.min(0.99, u + 0.05));
+          const p2 = lerp2(a0, b0, Math.min(0.99, u + 0.05));
+          const p3 = lerp2(a0, b0, u);
+          ctx.globalAlpha = 0.5;
+          poly([p0, p1, p2, p3], "#2b1c14");
+          ctx.globalAlpha = 1;
+        }
+      }
+      // gable end (east) in wall tone with trim
+      poly([neE, seE, rB], barn ? "#7a5c3c" : solid ? "#a99a7e" : "#b6a480");
+      ctx.globalAlpha = 0.2;
+      for (let g = 1; g < 7; g++) {
+        const tt = g / 7;
+        line(lerp2(neE, seE, tt), lerp2(lerp2(neE, seE, tt), rB, 0.5), "#2a1f14", 0.9);
+      }
+      ctx.globalAlpha = 1;
+      line(neE, rB, "rgba(240,232,208,0.28)", 1.6);
+      line(seE, rB, "rgba(30,22,14,0.4)", 1.6);
+      // attic vent
+      const vent = lerp2(lerp2(neE, seE, 0.45), rB, 0.55);
+      ctx.fillStyle = "#2e2418";
       ctx.beginPath();
-      ctx.moveTo(r0[0], r0[1]);
-      ctx.lineTo(r1[0], r1[1]);
-      ctx.stroke();
-      ctx.fillStyle = "rgba(12,10,8,0.22)";
-      ctx.beginPath();
-      ctx.moveTo(swE[0], swE[1]);
-      ctx.lineTo(seE[0], seE[1]);
-      ctx.lineTo(seE[0], seE[1] + 4);
-      ctx.lineTo(swE[0], swE[1] + 4);
-      ctx.closePath();
+      ctx.arc(vent[0], vent[1], 2.4, 0, Math.PI * 2);
       ctx.fill();
 
-      // chimney, with a curl of smoke on cold evenings
+      // ridge cap + eave board + gutter
+      line(rA, rB, roofLite, 3);
+      line(rA, rB, "rgba(20,14,9,0.35)", 1);
+      line(swE, seE, "#3b3226", 3);
+      ctx.globalAlpha = 0.5;
+      line(lerp2(swE, seE, 0), lerp2(swE, seE, 1), "#8d949a", 1);
+      ctx.globalAlpha = 1;
+      // downpipe at the near eave corner
+      const dpA = lerp2(seE, [seE[0], seE[1] + H * ISO_K], 0.02);
+      line([dpA[0] - 1, dpA[1]], [dpA[0] - 1, dpA[1] + H * ISO_K * 0.92], "rgba(40,36,30,0.65)", 2);
+
+      // chimney
       const chX = isoX(x0 + (x1 - x0) * 0.72, ymid);
-      const chY = isoY(x0 + (x1 - x0) * 0.72, ymid) - (H + 40) * ISO_K;
-      ctx.fillStyle = solid ? "#6d6255" : "#7a5a44";
-      ctx.fillRect(chX - 4, chY - 12, 8, 13);
-      ctx.fillStyle = "#4b4038";
-      ctx.fillRect(chX - 5, chY - 14, 10, 3);
+      const chY = isoY(x0 + (x1 - x0) * 0.72, ymid) - rH * ISO_K;
+      poly([[chX - 5, chY - 16], [chX + 5, chY - 16], [chX + 5, chY + 6], [chX - 5, chY + 6]], solid ? "#6d6255" : "#7a5a44");
+      poly([[chX - 6, chY - 18], [chX + 6, chY - 18], [chX + 6, chY - 15], [chX - 6, chY - 15]], "#4b4038");
       if (b.kind === "house" || b.kind === "cabin") {
         ctx.fillStyle = "rgba(214,214,206,0.16)";
         for (let i = 0; i < 3; i++) {
           const s = Math.sin(state.clock * 0.6 + i * 1.7) * 2.5;
           ctx.beginPath();
-          ctx.arc(chX + s, chY - 18 - i * 6, 2.6 + i * 1.2, 0, Math.PI * 2);
+          ctx.arc(chX + s, chY - 22 - i * 6, 2.6 + i * 1.2, 0, Math.PI * 2);
           ctx.fill();
         }
       }
