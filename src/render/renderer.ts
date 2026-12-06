@@ -910,6 +910,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     }
     if (!playerDrawn) drawPlayer();
     drawRoofs(ctx, state, world);
+    drawHomePlot(ctx, state);
     drawBuildingLabels(ctx, state, world, cx, cy);
     drawPoiLabels(ctx, state, world, cx, cy);
 
@@ -1326,7 +1327,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     elapsed: number,
   ): void {
     for (const f of state.folk) {
-      const pose = folkPose(f, state.clock);
+      const pose = folkPose(f, state.clock, world);
       const fx = isoX(pose.x, pose.y);
       const fy = isoY(pose.x, pose.y);
       if (fx < -50 || fx > VW + 50 || fy < -60 || fy > VH + 60) continue;
@@ -1514,6 +1515,48 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         }
       }
     }
+  }
+
+  /** Your ground: a staked boundary you can build inside. */
+  function drawHomePlot(ctx: Ctx, state: GameState): void {
+    const h = state.home;
+    if (!h) return;
+    const px = isoX(h.x, h.y);
+    const py = isoY(h.x, h.y);
+    if (px < -220 || px > VW + 220 || py < -220 || py > VH + 220) return;
+    const r = 5 * TILE;
+    const pts: Array<[number, number]> = [
+      [isoX(h.x - r, h.y - r), isoY(h.x - r, h.y - r)],
+      [isoX(h.x + r, h.y - r), isoY(h.x + r, h.y - r)],
+      [isoX(h.x + r, h.y + r), isoY(h.x + r, h.y + r)],
+      [isoX(h.x - r, h.y + r), isoY(h.x - r, h.y + r)],
+    ];
+    const mine = h.kind === "owned";
+    ctx.save();
+    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = mine ? "rgba(240,196,99,0.55)" : "rgba(196,212,226,0.35)";
+    ctx.beginPath();
+    ctx.moveTo(pts[0]![0], pts[0]![1]);
+    for (let i = 1; i < 4; i++) ctx.lineTo(pts[i]![0], pts[i]![1]);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // corner stakes
+    ctx.fillStyle = mine ? "#c9a24e" : "#8fa3b4";
+    for (const p of pts) ctx.fillRect(p[0] - 1.6, p[1] - 1.6, 3.2, 3.2);
+    ctx.font = "600 8.5px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const label = mine ? (h.town ? `Your lot - ${h.town}` : "Your homestead") : h.kind === "rented" ? "Your rented room" : "A friend's floor";
+    const w = ctx.measureText(label).width + 10;
+    ctx.fillStyle = "rgba(13,17,16,0.66)";
+    ctx.beginPath();
+    ctx.roundRect(px - w / 2, py - 6, w, 12, 3);
+    ctx.fill();
+    ctx.fillStyle = mine ? "#f0c463" : "#cfdae4";
+    ctx.fillText(label, px, py);
+    ctx.restore();
   }
 
   function drawBuildingLabels(ctx: Ctx, state: GameState, world: World, cx: number, cy: number): void {

@@ -74,7 +74,16 @@ function outOfTown(s: { player: { x: number; y: number } }, w: ReturnType<typeof
 }
 import { RECIPES, blockReason, canCraft, craft } from "../src/sim/craft";
 import { addGold, goldTotal, payGold } from "../src/sim/economy";
-import { buyGood, createShops, sellGood, shopRows, syncShop } from "../src/sim/shops";
+import {
+  buyGood,
+  createShops,
+  sellGood,
+  shopRows,
+  supplyFactor,
+  syncShop,
+  upgradeOffer,
+  upgradeShop,
+} from "../src/sim/shops";
 import { addFriendship, createFolk, folkPose } from "../src/sim/townsfolk";
 import { BIOME } from "../src/sim/biomes";
 import { ITEMS, rollLoot, type ContainerKind } from "../src/sim/loot";
@@ -698,6 +707,46 @@ describe("shops and stock", () => {
   });
 });
 
+describe("growing a shop", () => {
+  it("hires hands that bring in more stock", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const shop = s.shops.find((sh) => sh.kind === "hardware")!;
+    syncShop(shop, 1);
+    const before = shop.stock.wood ?? 0;
+    expect(upgradeOffer(shop)?.kind).toBe("staff");
+    s.inventory.goldCoin = 0;
+    addGold(s.inventory, 2000);
+    const r = upgradeShop(shop, s.inventory);
+    expect(r.ok).toBe(true);
+    expect(shop.staff).toBe(1);
+    shop.stock.wood = 0;
+    syncShop(shop, 2);
+    expect(shop.stock.wood ?? 0).toBeGreaterThan(before);
+  });
+
+  it("won't hire without the gold", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const shop = s.shops.find((sh) => sh.kind === "hardware")!;
+    syncShop(shop, 1);
+    s.inventory.goldCoin = 0;
+    expect(upgradeShop(shop, s.inventory).ok).toBe(false);
+    expect(shop.staff).toBe(0);
+  });
+
+  it("lets a farm work more ground once the hands are hired", () => {
+    const w = generateWorld(2024);
+    const s = createState(w);
+    const farm = s.shops.find((sh) => sh.kind === "farm")!;
+    farm.staff = 3;
+    expect(upgradeOffer(farm)?.kind).toBe("land");
+    addGold(s.inventory, 5000);
+    expect(upgradeShop(farm, s.inventory).ok).toBe(true);
+    expect(farm.land).toBe(1);
+  });
+});
+
 describe("townsfolk keep hours", () => {
   it("puts a keeper in every shop and a few other trades in town", () => {
     const w = generateWorld(2024);
@@ -718,6 +767,11 @@ describe("townsfolk keep hours", () => {
     expect(morning.inside).toBe(false);
     expect(night.inside).toBe(true);
     expect(Math.hypot(night.x - farmer.home.x, night.y - farmer.home.y)).toBeLessThan(1);
+    // and the commute legs off the street instead of crossing rooftops
+    const mid = folkPose(farmer, 6.7 * 60, w);
+    expect(mid.inside).toBe(false);
+    const town = w.pois.find((p) => p.name === farmer.town)!;
+    expect(Math.abs(mid.x - town.x)).toBeLessThan(Math.abs(farmer.work.x - farmer.home.x) + 1);
   });
 });
 

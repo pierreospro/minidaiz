@@ -141,21 +141,57 @@ const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
  * walk back, sleep. Positions are derived from the clock, so nothing here
  * needs saving.
  */
-export function folkPose(f: Folk, clock: number): FolkPose {
+function townCentre(w: World | undefined, name: string): { x: number; y: number } | null {
+  if (!w) return null;
+  const p = w.pois.find((q) => q.kind === "town" && q.name === name);
+  return p ? { x: p.x, y: p.y } : null;
+}
+
+/**
+ * People walk the street, not through walls: the route legs off the town
+ * centre, which is always open ground, instead of cutting across rooftops.
+ */
+function walkPose(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  centre: { x: number } | null,
+  t: number,
+): { x: number; y: number; dx: number; dy: number } {
+  const clamp = Math.max(0, Math.min(1, t));
+  if (!centre) {
+    return {
+      x: lerp(from.x, to.x, clamp),
+      y: lerp(from.y, to.y, clamp),
+      dx: to.x - from.x,
+      dy: to.y - from.y,
+    };
+  }
+  const via = { x: centre.x, y: from.y + (to.y - from.y) * 0.5 };
+  const d1 = Math.hypot(via.x - from.x, via.y - from.y);
+  const d2 = Math.hypot(to.x - via.x, to.y - via.y);
+  const split = d1 + d2 === 0 ? 0.5 : d1 / (d1 + d2);
+  if (clamp <= split) {
+    const k = split === 0 ? 1 : clamp / split;
+    return {
+      x: lerp(from.x, via.x, k),
+      y: lerp(from.y, via.y, k),
+      dx: via.x - from.x,
+      dy: via.y - from.y,
+    };
+  }
+  const k = split >= 1 ? 1 : (clamp - split) / (1 - split);
+  return { x: lerp(via.x, to.x, k), y: lerp(via.y, to.y, k), dx: to.x - via.x, dy: to.y - via.y };
+}
+
+export function folkPose(f: Folk, clock: number, world?: World): FolkPose {
   const h = (clock / 60) % 24;
   const home = f.home;
   const work = f.work;
   if (h < 6.4) return { x: home.x, y: home.y, dx: 0, dy: -1, inside: true, working: false };
   if (h < 7.0) {
     const t = (h - 6.4) / 0.6;
-    return {
-      x: lerp(home.x, work.x, t),
-      y: lerp(home.y, work.y, t),
-      dx: work.x - home.x,
-      dy: work.y - home.y,
-      inside: false,
-      working: false,
-    };
+    const p = walkPose(home, work, townCentre(world, f.town), t);
+    return { ...p, inside: false, working: false };
   }
   if (h < 12.0) return { x: work.x, y: work.y, dx: 0, dy: 1, inside: false, working: true };
   if (h < 13.0) {
@@ -173,14 +209,8 @@ export function folkPose(f: Folk, clock: number): FolkPose {
   if (h < 18.0) return { x: work.x, y: work.y, dx: 0, dy: 1, inside: false, working: true };
   if (h < 19.0) {
     const t = (h - 18) / 1;
-    return {
-      x: lerp(work.x, home.x, t),
-      y: lerp(work.y, home.y, t),
-      dx: home.x - work.x,
-      dy: home.y - work.y,
-      inside: false,
-      working: false,
-    };
+    const p = walkPose(work, home, townCentre(world, f.town), t);
+    return { ...p, inside: false, working: false };
   }
   return { x: home.x, y: home.y, dx: 0, dy: 1, inside: true, working: false };
 }
@@ -191,11 +221,12 @@ export function folkNear(
   y: number,
   clock: number,
   radius = 34,
+  world?: World,
 ): { folk: Folk; pose: FolkPose } | null {
   let best: { folk: Folk; pose: FolkPose } | null = null;
   let bestD = radius * radius;
   for (const f of folk) {
-    const pose = folkPose(f, clock);
+    const pose = folkPose(f, clock, world);
     const d = (pose.x - x) ** 2 + (pose.y - y) ** 2;
     if (d < bestD) {
       bestD = d;

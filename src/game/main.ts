@@ -91,14 +91,18 @@ import {
   shopRows,
   syncShop,
   type Shop,
+  supplyFactor,
+  upgradeOffer,
+  upgradeShop,
 } from "../sim/shops";
-import { addFriendship, chatter, folkNear, friendTitle, professionLabel } from "../sim/townsfolk";
+import { addFriendship, chatter, folkNear, friendTitle, friendship, professionLabel } from "../sim/townsfolk";
 import {
   FRIEND_GATE,
   canRentRoom,
   canStayWith,
   claimPlot,
   claimWild,
+  giftItem,
   homeLabel,
   rentRoom,
   stayWith,
@@ -543,6 +547,34 @@ function start(ctx: CanvasRenderingContext2D): void {
       if (tradeSubEl) {
         tradeSubEl.textContent = `${goldTotal(state.inventory)} gold on you - the keeper holds ${Math.floor(shop.gold)} gold`;
       }
+      const offer = upgradeOffer(shop);
+      if (offer) {
+        tradeHead("Invest in the shop");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "build-row";
+        b.disabled = goldTotal(state.inventory) < offer.cost;
+        const left = document.createElement("span");
+        const nm = document.createElement("div");
+        nm.className = "bn";
+        nm.textContent = offer.label;
+        const meta = document.createElement("div");
+        meta.className = "bc";
+        meta.textContent = `supply up ${Math.round((supplyFactor(shop) - 1) * 100)}% so far`;
+        left.append(nm, meta);
+        const price = document.createElement("span");
+        price.className = "bd";
+        price.textContent = `${offer.cost} gold`;
+        b.append(left, price);
+        b.addEventListener("click", () => {
+          const r = upgradeShop(shop, state.inventory);
+          showToast(r.msg);
+          refreshTradeList();
+          refreshHud();
+          save();
+        });
+        tradeListEl.appendChild(b);
+      }
       tradeHead("For sale");
       for (const row of shopRows(shop, state.day)) {
         const b = document.createElement("button");
@@ -603,6 +635,36 @@ function start(ctx: CanvasRenderingContext2D): void {
           save();
         });
         tradeListEl.appendChild(b);
+      }
+      const keeper = state.folk.find((f) => f.shop === shop.id);
+      if (keeper) {
+        const best = sellRows(shop, state.inventory)[0];
+        tradeHead("Keep the keeper sweet");
+        const gb = document.createElement("button");
+        gb.type = "button";
+        gb.className = "build-row";
+        gb.disabled = !best;
+        const gleft = document.createElement("span");
+        const gnm = document.createElement("div");
+        gnm.className = "bn";
+        gnm.textContent = best ? `Gift ${itemName(best.id)} to ${keeper.name}` : `Nothing to gift ${keeper.name}`;
+        const gmeta = document.createElement("div");
+        gmeta.className = "bc";
+        gmeta.textContent = `friendship ${friendship(state, keeper)} - ${friendTitle(friendship(state, keeper))}`;
+        gleft.append(gnm, gmeta);
+        const gprice = document.createElement("span");
+        gprice.className = "bd";
+        gprice.textContent = best ? `+${Math.max(1, Math.min(12, Math.round(best.price / 3)))}` : "";
+        gb.append(gleft, gprice);
+        gb.addEventListener("click", () => {
+          if (!best) return;
+          const r = giftItem(state, keeper, best.id, best.price);
+          showToast(r.msg);
+          refreshTradeList();
+          refreshHud();
+          save();
+        });
+        tradeListEl.appendChild(gb);
       }
       return;
     }
@@ -1885,7 +1947,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (state.driving) return { kind: "vehicle", label: "Get out", verb: "Exit" };
     // People come first: a shopkeeper stands behind a counter, and the counter
     // should not swallow the conversation.
-    const near = folkNear(state.folk, state.player.x, state.player.y, state.clock, 34);
+    const near = folkNear(state.folk, state.player.x, state.player.y, state.clock, 34, world);
     if (near) {
       const f = near.folk;
       if (f.prof === "innkeeper") {

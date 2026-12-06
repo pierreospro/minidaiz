@@ -72,7 +72,14 @@ export interface SaveV11 {
   containers: Array<{ id: number; loot: LootStack[] }>;
   camper?: { stash: LootStack[] };
   /** Shelves are the world's memory: what each shop still has, and its coin. */
-  shops?: Array<{ id: number; day: number; gold: number; stock: Array<[string, number]> }>;
+  shops?: Array<{
+    id: number;
+    day: number;
+    gold: number;
+    stock: Array<[string, number]>;
+    staff?: number;
+    land?: number;
+  }>;
   friendship?: Array<[string, number]>;
   home?: { x: number; y: number; town: string; kind?: string; until?: number } | null;
 }
@@ -164,6 +171,8 @@ export function serialize(s: GameState, w: World): string {
       day: sh.day,
       gold: sh.gold,
       stock: Object.keys(sh.stock).map((k) => [k, sh.stock[k] as number] as [string, number]),
+      staff: sh.staff,
+      land: sh.land,
     })),
     friendship: Object.keys(s.friendship).map((k) => [k, s.friendship[k] as number] as [string, number]),
     home: s.home ? { ...s.home } : null,
@@ -702,6 +711,8 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
       stock[id] = Math.floor(n);
     }
     sh.stock = stock;
+    sh.staff = finite(rec.staff) ? Math.max(0, Math.min(3, Math.floor(rec.staff))) : 0;
+    sh.land = finite(rec.land) ? Math.max(0, Math.min(3, Math.floor(rec.land))) : 0;
   }
   s.friendship = {};
   for (const [k, v] of sv.friendship ?? []) {

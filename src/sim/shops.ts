@@ -162,6 +162,58 @@ export interface Shop {
   gold: number;
   /** Day the stock was last topped up. */
   day: number;
+  /** Hired hands: each one raises what the shop can bring in and hold. */
+  staff: number;
+  /** Extra plots of land worked for this shop. */
+  land: number;
+}
+
+export const STAFF_MAX = 3;
+export const LAND_MAX = 3;
+const STAFF_COST = 300;
+const LAND_COST = 500;
+
+/** The next upgrade a keeper will sell you, and what it costs. */
+export function upgradeOffer(shop: Shop): { kind: "staff" | "land"; cost: number; label: string } | null {
+  if (shop.staff < STAFF_MAX) {
+    return {
+      kind: "staff",
+      cost: STAFF_COST + shop.staff * 220,
+      label: `Hire a hand (${shop.staff}/${STAFF_MAX})`,
+    };
+  }
+  if (shop.land < LAND_MAX && (shop.kind === "farm" || shop.kind === "fish")) {
+    return {
+      kind: "land",
+      cost: LAND_COST + shop.land * 400,
+      label: `Work more land (${shop.land}/${LAND_MAX})`,
+    };
+  }
+  return null;
+}
+
+/** Paid for out of the bag; supply is something you can actually change. */
+export function upgradeShop(shop: Shop, inv: Record<string, number>): TradeResult {
+  const offer = upgradeOffer(shop);
+  if (!offer) return { ok: false, msg: `${shop.name} has no more hands to hire` };
+  if (goldTotal(inv) < offer.cost) {
+    return { ok: false, msg: `That costs ${offer.cost} gold, you have ${goldTotal(inv)}` };
+  }
+  payGold(inv, offer.cost);
+  shop.gold += Math.floor(offer.cost * 0.4);
+  if (offer.kind === "staff") shop.staff += 1;
+  else shop.land += 1;
+  return {
+    ok: true,
+    msg: offer.kind === "staff"
+      ? `A new hand starts at ${shop.name}. Supply is up.`
+      : `${shop.name} works more ground now. Supply is up.`,
+  };
+}
+
+/** 1.0 with no help; every hand and every plot adds to the daily haul. */
+export function supplyFactor(shop: Shop): number {
+  return 1 + shop.staff * 0.45 + shop.land * 0.35;
 }
 
 const SHOP_ORDER: ShopKind[] = ["general", "farm", "pharmacy", "hardware", "guns", "fish", "clinic"];
@@ -197,6 +249,8 @@ export function createShops(w: World): Shop[] {
         stock: {},
         gold: 600 + Math.floor(roll * 900),
         day: 1,
+        staff: 0,
+        land: 0,
       });
     });
   });
@@ -224,7 +278,7 @@ export function syncShop(shop: Shop, day: number): void {
   if (days === 0) return;
   const def = SHOP_DEFS[shop.kind];
   const season = seasonOf(day);
-  const vol = volumeFactor(shop.kind, season);
+  const vol = volumeFactor(shop.kind, season) * supplyFactor(shop);
   for (const good of def.goods) {
     const inSeason = !good.seasons || good.seasons.includes(season);
     if (!inSeason) {
@@ -329,7 +383,7 @@ export function shopRows(shop: Shop, day: number): ShopRow[] {
   syncShop(shop, day);
   const def = SHOP_DEFS[shop.kind];
   const season = seasonOf(day);
-  const vol = volumeFactor(shop.kind, season);
+  const vol = volumeFactor(shop.kind, season) * supplyFactor(shop);
   return def.goods.map((g) => ({
     id: g.id,
     stock: shop.stock[g.id] ?? 0,

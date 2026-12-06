@@ -1,5 +1,5 @@
 import type { GameState } from "./sim";
-import type { World } from "./world";
+import { inTown as worldInTown, townOf, type World } from "./world";
 import { addFriendship, friendship, type Folk } from "./townsfolk";
 import { goldTotal, payGold } from "./economy";
 
@@ -27,12 +27,18 @@ export interface Home {
   until: number;
 }
 
+/** Town land, with a pad so the shops on the edge still count as the town. */
 export function inTown(w: World, x: number, y: number): string | null {
+  const t = townOf(w, x, y);
+  if (t) return t.name;
+  if (!worldInTown(w, x, y, 10 * 16)) return null;
+  let best: { name: string; d: number } | null = null;
   for (const p of w.pois) {
     if (p.kind !== "town") continue;
-    if (Math.hypot(p.x - x, p.y - y) <= p.r) return p.name;
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (!best || d < best.d) best = { name: p.name, d };
   }
-  return null;
+  return best ? best.name : null;
 }
 
 /** True when the town still has a free lot for sale. */
