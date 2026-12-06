@@ -16,6 +16,7 @@ import {
   tileAt,
   WORLD_PX,
   WORLD_TILES,
+  type Building,
   type Container,
   type Furniture,
   type FurnitureKind,
@@ -886,6 +887,18 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         drawables.push({ y: f.y, k: f.x + f.y, fur: f });
       }
     }
+    for (const b of world.buildings) {
+      if (
+        state.player.x >= b.x * TILE &&
+        state.player.x <= (b.x + b.w) * TILE &&
+        state.player.y >= b.y * TILE &&
+        state.player.y <= (b.y + b.h) * TILE
+      ) {
+        drawInteriorShell(ctx, b);
+        break;
+      }
+    }
+
     for (const d of state.drops) {
       const oy = isoY(d.x, d.y);
       if (oy < -40 || oy > VH + 40) continue;
@@ -1257,6 +1270,102 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   }
 
 
+  function drawInteriorShell(ctx: Ctx, b: Building): void {
+    type V2 = [number, number];
+    const lerp2 = (a: V2, c: V2, t: number): V2 => [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
+    const poly = (pts: V2[], fill: string): void => {
+      if (pts.length < 3) return;
+      ctx.beginPath();
+      ctx.moveTo(pts[0]![0], pts[0]![1]);
+      for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k]![0], pts[k]![1]);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+    const line = (a: V2, c: V2, color: string, w: number): void => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(c[0], c[1]);
+      ctx.stroke();
+    };
+
+    const x0i = b.x * TILE;
+    const y0i = b.y * TILE;
+    const x1i = (b.x + b.w) * TILE;
+    const y1i = (b.y + b.h) * TILE;
+    const HI = 54;
+    const upI = (pt: V2, h: number): V2 => [pt[0], pt[1] - h * ISO_K];
+    const inw: V2 = [isoX(x0i, y0i), isoY(x0i, y0i)];
+    const ine: V2 = [isoX(x1i, y0i), isoY(x1i, y0i)];
+    const isw: V2 = [isoX(x0i, y1i), isoY(x0i, y1i)];
+    const ise: V2 = [isoX(x1i, y1i), isoY(x1i, y1i)];
+    const plaster = b.kind === "house" ? "#a89a80" : "#8f8a80";
+    const warm = plaster;
+    // far walls, inside faces: light plaster so the room reads enclosed
+    poly([inw, ine, upI(ine, HI), upI(inw, HI)], plaster);
+    poly([inw, isw, upI(isw, HI), upI(inw, HI)], "#8a7d67");
+    // damp patch / shadow gradient in the corner
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    poly([inw, upI(inw, HI), upI(lerp2(inw, ine, 0.22), HI), lerp2(inw, ine, 0.22)], "rgba(40,32,22,1)");
+    ctx.restore();
+    // wainscot boards along the base of both walls
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    poly([upI(inw, 14), upI(ine, 14), ine, inw], "#6b533a");
+    poly([upI(inw, 14), upI(isw, 14), isw, inw], "#5d4832");
+    ctx.restore();
+    // window on the north wall: frame, sky, mullions
+    const wa = lerp2(inw, ine, 0.55);
+    const wb = lerp2(inw, ine, 0.85);
+    const wTop = 46;
+    const wBot = 24;
+    poly([upI(wa, wTop), upI(wb, wTop), upI(wb, wBot), upI(wa, wBot)], "#3c3020");
+    const wi0 = lerp2(upI(wa, wTop), upI(wa, wBot), 0.12);
+    const wi1 = lerp2(upI(wb, wTop), upI(wb, wBot), 0.12);
+    const wi2 = lerp2(upI(wb, wTop), upI(wb, wBot), 0.88);
+    const wi3 = lerp2(upI(wa, wTop), upI(wa, wBot), 0.88);
+    poly([wi0, wi1, wi2, wi3], "#b9cdd2");
+    ctx.globalAlpha = 0.5;
+    poly([wi0, wi1, lerp2(wi1, wi2, 0.5), lerp2(wi3, wi2, 0.5)], "#e7f2f4");
+    ctx.globalAlpha = 1;
+    line(lerp2(wi0, wi3, 0.5), lerp2(wi1, wi2, 0.5), "#3c3020", 2);
+    // wallpaper stripe + chair rail + skirting on both walls
+    const rail = (a: V2, bb: V2, col: string, h: number, w: number): void => {
+      const a2 = upI(a, h);
+      const b2 = upI(bb, h);
+      line(a2, b2, col, w);
+    };
+    rail(inw, ine, "rgba(30,24,16,0.6)", 3, 2);
+    rail(inw, isw, "rgba(30,24,16,0.6)", 3, 2);
+    rail(inw, ine, "rgba(120,104,80,0.55)", 22, 1.5);
+    rail(inw, isw, "rgba(120,104,80,0.55)", 22, 1.5);
+    rail(inw, ine, "rgba(226,214,186,0.28)", HI, 2);
+    rail(inw, isw, "rgba(226,214,186,0.28)", HI, 2);
+    // ceiling shadow falling onto the floor from the far corner
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    poly([inw, ine, ise, isw], "rgba(18,14,10,1)");
+    ctx.globalAlpha = 0.1;
+    poly([[inw[0], inw[1]], [ise[0], ise[1]], [isw[0], isw[1]]], "rgba(0,0,0,1)");
+    ctx.restore();
+    // a framed picture and a shelf bracket so walls are not blank
+    const picA = lerp2(inw, ine, 0.32);
+    const picB = lerp2(inw, ine, 0.44);
+    poly([upI(picA, 40), upI(picB, 40), upI(picB, 31), upI(picA, 31)], "#2a2318");
+    poly([upI(picA, 39), upI(picB, 39), upI(picB, 32), upI(picA, 32)], "#8e9578");
+    // doorway: the south wall is open to camera, so show the frame + light pool
+    const dmid = lerp2(isw, ise, 0.5);
+    const dl = lerp2(isw, ise, 0.18);
+    const dr = lerp2(isw, ise, 0.82);
+    ctx.save();
+    ctx.globalAlpha = 0.3;
+    poly([[dl[0], dl[1]], [dr[0], dr[1]], [dmid[0], dmid[1] - 34 * ISO_K], [dmid[0] - 6, dmid[1] - 34 * ISO_K]], "rgba(255,236,186,1)");
+    ctx.restore();
+      }
+
   function drawFurniture(ctx: Ctx, kind: FurnitureKind, ox: number, oy: number, elapsed: number): void {
     const hw = 7 * ISO_K;
     const hd = 5 * ISO_K * 0.5;
@@ -1290,88 +1399,223 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     ctx.translate(ox, oy);
     ctx.scale(ART, ART);
     ctx.translate(-ox, -oy);
+    // ground contact so furniture does not float on the boards
+    ctx.fillStyle = "rgba(24,16,10,0.3)";
+    ctx.beginPath();
+    ctx.ellipse(ox + 0.6, oy + 1.2, hw * 1.05, hd * 1.15, 0, 0, Math.PI * 2);
+    ctx.fill();
     switch (kind) {
       case "bed": {
-        ctx.fillStyle = "#3b3227";
-        box(4, "#6d5a44", "#4a3d2f", "#3c3226");
-        box(7, "#b8b09c", "#8a8577", "#6f6a5d");
-        ctx.fillStyle = "#e4dcc7";
+        // frame + legs
+        ctx.fillStyle = "#3a2f22";
+        ctx.fillRect(ox - hw, oy - 3, 1.6, 3.4);
+        ctx.fillRect(ox + hw - 1.6, oy - 3, 1.6, 3.4);
+        box(3, "#6d5a44", "#4a3d2f", "#3c3226");
+        // mattress + duvet
+        box(6.5, "#c3bba8", "#8e8a7c", "#6f6b60");
+        ctx.fillStyle = "#b9c2c9";
         ctx.beginPath();
-        ctx.ellipse(ox - 3, oy - 8, 4.6, 2.6, 0, 0, Math.PI * 2);
+        ctx.moveTo(ox - hw + 0.8, oy - 7.6);
+        ctx.lineTo(ox, oy - 7.6 + hd);
+        ctx.lineTo(ox + hw - 0.8, oy - 7.6);
+        ctx.lineTo(ox + hw - 1.6, oy - 5.4);
+        ctx.lineTo(ox, oy - 5.4 + hd);
+        ctx.lineTo(ox - hw + 1.6, oy - 5.4);
+        ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = "rgba(120,96,72,0.5)";
-        ctx.fillRect(ox - hw + 2, oy - 6, hw * 2 - 4, 2);
+        // duvet folds
+        ctx.strokeStyle = "rgba(84,96,106,0.5)";
+        ctx.lineWidth = 0.5;
+        for (let k = 0; k < 3; k++) {
+          ctx.beginPath();
+          ctx.moveTo(ox - hw + 2 + k * 3, oy - 7 + hd * 0.6);
+          ctx.lineTo(ox - hw + 1 + k * 3, oy - 5.6);
+          ctx.stroke();
+        }
+        // pillow + headboard
+        ctx.fillStyle = "#e6dfcc";
+        ctx.beginPath();
+        ctx.ellipse(ox - 3.4, oy - 8.2, 4.2, 2.4, -0.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.35)";
+        ctx.beginPath();
+        ctx.ellipse(ox - 4.2, oy - 8.6, 2.2, 1.1, -0.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#4b3a29";
+        ctx.fillRect(ox - hw + 0.6, oy - 12, hw * 2 - 1.2, 1.8);
         break;
       }
-      case "fridge":
-        box(16, "#cfd4d0", "#9aa3a0", "#7d8785");
-        ctx.fillStyle = "#6a7472";
-        ctx.fillRect(ox - hw + 2, oy - 14, hw * 2 - 4, 1);
-        ctx.fillStyle = "#8e9896";
-        ctx.fillRect(ox + 2, oy - 13, 1.4, 5);
+      case "fridge": {
+        box(16, "#d6dbd6", "#a3aca8", "#828c8a");
+        // door seam + handle
+        ctx.fillStyle = "rgba(70,80,78,0.55)";
+        ctx.fillRect(ox - hw + 1, oy - 11.4, hw * 2 - 2, 0.7);
+        ctx.fillStyle = "#5b6462";
+        ctx.fillRect(ox + hw - 3.2, oy - 15.4, 1.5, 3.6);
+        ctx.fillRect(ox + hw - 3.2, oy - 10.4, 1.5, 3.2);
+        // magnets and a shopping list
+        ctx.fillStyle = "#c9603f";
+        ctx.fillRect(ox - 2.4, oy - 14.2, 1.2, 1.2);
+        ctx.fillStyle = "#e8e2cf";
+        ctx.fillRect(ox - 0.4, oy - 15.4, 2.2, 2.6);
+        ctx.fillStyle = "rgba(60,50,40,0.4)";
+        for (let i = 0; i < 3; i++) ctx.fillRect(ox - 0.1, oy - 15 + i * 0.7, 1.6, 0.3);
+        // kick plate
+        ctx.fillStyle = "#3f4644";
+        ctx.fillRect(ox - hw + 1, oy - 1.2, hw * 2 - 2, 1.2);
         break;
-      case "freezer":
-        box(12, "#b9c3c6", "#8d989b", "#727d80");
-        ctx.fillStyle = "rgba(180,224,236,0.35)";
-        ctx.fillRect(ox - hw + 3, oy - 10, hw * 2 - 6, 2);
+      }
+      case "freezer": {
+        box(12, "#c6cfd2", "#98a3a6", "#7c878a");
+        ctx.fillStyle = "#b3bec2";
+        ctx.beginPath();
+        ctx.moveTo(ox - hw + 0.6, oy - 11.6);
+        ctx.lineTo(ox, oy - 11.6 - hd * 0.9);
+        ctx.lineTo(ox + hw - 0.6, oy - 11.6);
+        ctx.lineTo(ox, oy - 11.6 + hd * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#5c6669";
+        ctx.fillRect(ox - 2, oy - 15.6, 4, 1);
+        // frost creeping at the lid
+        ctx.fillStyle = "rgba(226,244,250,0.5)";
+        ctx.fillRect(ox - hw + 1.2, oy - 12.4, hw * 1.4, 0.8);
         break;
+      }
       case "cooker": {
-        box(11, "#4a4f52", "#33383a", "#282c2e");
-        ctx.fillStyle = "#20242a";
-        for (const [dx, dy] of [[-4, -2], [2, -3], [-1, 1], [4, 0]] as Array<[number, number]>) {
+        box(11, "#4f5457", "#383d3f", "#2c3032");
+        // hob rings
+        ctx.fillStyle = "#22262a";
+        for (const [dx, dy] of [[-3.6, -1.6], [2.6, -2.2], [-2.4, 1.8], [3.4, 1.2]] as Array<[number, number]>) {
           ctx.beginPath();
-          ctx.arc(ox + dx, oy - 11 + dy, 1.7, 0, Math.PI * 2);
+          ctx.ellipse(ox + dx, oy - 11 + dy, 1.9, 1.1, 0, 0, Math.PI * 2);
           ctx.fill();
         }
-        const glow = 0.16 + Math.sin(elapsed * 2.1) * 0.05;
+        // burner glow when in use
+        const glow = 0.12 + Math.sin(elapsed * 2.1) * 0.05;
         ctx.fillStyle = `rgba(240,138,64,${glow.toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(ox + 2, oy - 14, 3, 0, Math.PI * 2);
+        ctx.ellipse(ox + 2.6, oy - 13.2, 2.2, 1.3, 0, 0, Math.PI * 2);
         ctx.fill();
+        // oven door with a smoked window + handle
+        ctx.fillStyle = "#31363a";
+        ctx.fillRect(ox - hw + 1, oy - 8.4, hw * 2 - 2, 5.4);
+        ctx.fillStyle = "rgba(120,140,150,0.35)";
+        ctx.fillRect(ox - hw + 2.2, oy - 7.2, hw * 2 - 4.4, 3.2);
+        ctx.fillStyle = "#8d949a";
+        ctx.fillRect(ox - hw + 2, oy - 8.8, hw * 2 - 4, 0.8);
+        // knobs
+        ctx.fillStyle = "#20242a";
+        for (let k = 0; k < 4; k++) {
+          ctx.beginPath();
+          ctx.arc(ox - hw + 2.4 + k * 1.9, oy - 1.6, 0.55, 0, Math.PI * 2);
+          ctx.fill();
+        }
         break;
       }
-      case "workbench":
+      case "workbench": {
         box(9, "#a67c4e", "#7d5c37", "#5f452a");
-        ctx.fillStyle = "#4c5155";
-        ctx.fillRect(ox - 3, oy - 12, 6, 4);
-        ctx.strokeStyle = "#8a5a2e";
-        ctx.lineWidth = 1;
+        // vice
+        ctx.fillStyle = "#596166";
+        ctx.fillRect(ox + 3, oy - 13, 3.4, 2.4);
+        ctx.fillStyle = "#3d4448";
+        ctx.fillRect(ox + 3.6, oy - 14.4, 2.2, 1.6);
+        // saw + nails + sawdust
+        ctx.strokeStyle = "#c9ced1";
+        ctx.lineWidth = 0.9;
         ctx.beginPath();
-        ctx.moveTo(ox - hw + 2, oy - 9);
-        ctx.lineTo(ox + hw - 2, oy - 9);
+        ctx.moveTo(ox - 5.4, oy - 11.4);
+        ctx.lineTo(ox - 1.2, oy - 14.6);
         ctx.stroke();
+        ctx.fillStyle = "#b08a52";
+        ctx.fillRect(ox - 5.6, oy - 10.6, 4.4, 0.8);
+        ctx.fillStyle = "#d8d2c2";
+        for (let k = 0; k < 4; k++) ctx.fillRect(ox - 2 + k * 1.2, oy - 11.6 + (k % 2) * 0.5, 0.7, 0.3);
+        // apron front panel
+        ctx.fillStyle = "rgba(40,28,16,0.35)";
+        ctx.fillRect(ox - hw + 1.2, oy - 6.4, hw * 2 - 2.4, 0.9);
         break;
-      case "table":
+      }
+      case "table": {
+        // four legs
+        ctx.fillStyle = "#4e3a25";
+        for (const [dx, dy] of [[-5, -1], [5, -1], [-5, 2.4], [5, 2.4]] as Array<[number, number]>) {
+          ctx.fillRect(ox + dx - 0.6, oy - 6 + dy, 1.2, 6.4);
+        }
         box(8, "#8a6a44", "#6a4f31", "#523c25");
-        ctx.fillStyle = "rgba(226,214,190,0.55)";
+        // plate, mug, candle
+        ctx.fillStyle = "#e8e2d0";
         ctx.beginPath();
-        ctx.ellipse(ox, oy - 10, 2.6, 1.4, 0, 0, Math.PI * 2);
+        ctx.ellipse(ox - 2, oy - 9.6, 2.6, 1.4, 0, 0, Math.PI * 2);
         ctx.fill();
-        break;
-      case "shelf":
-        box(14, "#7a5a38", "#563d26", "#43301d");
-        ctx.fillStyle = "rgba(226,214,190,0.5)";
-        ctx.fillRect(ox - hw + 2, oy - 12, hw * 2 - 4, 1);
-        ctx.fillRect(ox - hw + 2, oy - 8, hw * 2 - 4, 1);
-        break;
-      case "wardrobe":
-        box(16, "#6f5133", "#4e3821", "#3b2a19");
-        ctx.strokeStyle = "rgba(20,16,12,0.5)";
+        ctx.fillStyle = "rgba(150,140,120,0.8)";
         ctx.beginPath();
-        ctx.moveTo(ox, oy - 15);
-        ctx.lineTo(ox, oy - 6);
+        ctx.ellipse(ox - 2, oy - 9.6, 1.5, 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#cfd6d8";
+        ctx.fillRect(ox + 2.6, oy - 11.4, 1.7, 1.9);
+        ctx.strokeStyle = "#cfd6d8";
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.arc(ox + 4.5, oy - 10.4, 0.8, -1.2, 1.2);
         ctx.stroke();
+        ctx.fillStyle = "#f2e2b0";
+        ctx.fillRect(ox + 5.4, oy - 9.2, 0.9, 1.6);
         break;
-      case "counter":
-        box(10, "#9c7a4e", "#75592f", "#59431f");
+      }
+      case "shelf": {
+        box(14, "#7a5a38", "#563d26", "#43301d");
+        // three shelves with goods
+        for (let s = 0; s < 3; s++) {
+          const y = oy - 13 + s * 3.6;
+          ctx.fillStyle = "rgba(28,20,12,0.5)";
+          ctx.fillRect(ox - hw + 1, y, hw * 2 - 2, 0.8);
+          const r = Math.sin(s * 12.9 + ox) * 0.5 + 0.5;
+          ctx.fillStyle = r > 0.5 ? "#8d5f3a" : "#6f7f5c";
+          ctx.fillRect(ox - hw + 2, y - 2.2, 1.6, 2.2);
+          ctx.fillRect(ox - hw + 3.9, y - 1.8, 1.3, 1.8);
+          ctx.fillStyle = "#c9b98d";
+          ctx.fillRect(ox + 1.4, y - 2.4, 2.4, 2.4);
+          ctx.fillStyle = "#9aa9ae";
+          ctx.fillRect(ox + 4.4, y - 1.9, 1.1, 1.9);
+        }
+        break;
+      }
+      case "wardrobe": {
+        box(16, "#6f5133", "#4e3821", "#3b2a19");
+        // two doors with handles + top box
+        ctx.fillStyle = "rgba(28,20,12,0.45)";
+        ctx.fillRect(ox - 0.35, oy - 15, 0.8, 13);
+        ctx.fillStyle = "#c9a24e";
+        ctx.fillRect(ox - 1.6, oy - 9.4, 0.7, 1.4);
+        ctx.fillRect(ox + 0.9, oy - 9.4, 0.7, 1.4);
+        ctx.fillStyle = "#5a4028";
+        ctx.fillRect(ox - hw + 0.6, oy - 17.4, hw * 2 - 1.2, 2);
+        ctx.fillStyle = "rgba(226,206,164,0.25)";
+        ctx.fillRect(ox - hw + 1, oy - 17, 2.6, 1.2);
+        break;
+      }
+      case "counter": {
+        box(10, "#a4804f", "#7b5c30", "#5e4620");
+        // till, newspaper, mug
         ctx.fillStyle = "#3f4a4c";
-        ctx.fillRect(ox - 4, oy - 13, 8, 3);
+        ctx.fillRect(ox - 4.4, oy - 14.4, 3.4, 2.6);
+        ctx.fillStyle = "#9fb6b8";
+        ctx.fillRect(ox - 4, oy - 15.6, 2.6, 1.4);
+        ctx.fillStyle = "#e2dcc8";
+        ctx.fillRect(ox + 0.6, oy - 12.4, 3.4, 1.9);
+        ctx.fillStyle = "rgba(60,50,40,0.35)";
+        ctx.fillRect(ox + 0.9, oy - 11.9, 2.8, 0.3);
+        ctx.fillRect(ox + 0.9, oy - 11.2, 2.2, 0.3);
+        ctx.fillStyle = "#c8d0d2";
+        ctx.fillRect(ox + 4.8, oy - 13.2, 1.4, 1.6);
         break;
+      }
       default:
         box(8, "#7d6a4e", "#5c4d38", "#473a29");
         break;
     }
-    ctx.restore()
+    ctx.restore();
   }
 
   function drawFolk(
@@ -1678,6 +1922,26 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.beginPath();
       ctx.arc(lampP[0], lampP[1], 1.5, 0, Math.PI * 2);
       ctx.fill();
+
+      // Standing in front of the house: cut the roof away so the facade reads,
+      // the way PZ drops the roof of the building you walk up to.
+      const frontView =
+        pyw > y1 && pyw < y1 + TILE * 4 && pxw > x0 - TILE * 1.5 && pxw < x1 + TILE * 1.5;
+      if (frontView) {
+        // Roof cut away at the eave: keep a dim ghost of the slope plus a
+        // clean cut line, so the house still reads as having a roof.
+        const ghostA = up(sw, H + 40);
+        const ghostB = up(se, H + 40);
+        const ridge = lerp2(ghostA, ghostB, 0.5);
+        ctx.save();
+        ctx.globalAlpha = 0.2;
+        poly([tsw, tse, ghostB, ridge, ghostA], "#1a1712");
+        ctx.restore();
+        line(ghostA, ghostB, "rgba(30,22,14,0.35)", 1);
+        line(tsw, tse, "rgba(30,22,14,0.85)", 4);
+        line(tsw, tse, "rgba(196,186,160,0.25)", 1);
+        continue;
+      }
 
       // ---- roof: ridge along x, gable facing the camera ----
       const eave = 5;
