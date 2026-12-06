@@ -1882,11 +1882,11 @@ function start(ctx: CanvasRenderingContext2D): void {
   function camperTarget(): Interaction {
     const st = CAMPER.stations;
     if (nearStation(st.door, 30)) return { kind: "camperExit", label: "Step outside", verb: "Exit" };
-    if (nearStation(st.bed, 34)) return { kind: "camperSleep", label: "Sleep in the camper", verb: "Sleep" };
+    if (nearStation(st.bed, 34 * 2)) return { kind: "camperSleep", label: "Sleep in the camper", verb: "Sleep" };
     if (nearStation(st.stove, 32))
       return { kind: "camperCook", label: (state.inventory.rawMeat ?? 0) > 0 ? "Cook on the stove" : "Warm by the stove", verb: "Use" };
     if (nearStation(st.water, 32)) return { kind: "camperWater", label: "Drink from the tank", verb: "Drink" };
-    if (nearStation(st.storage, 34)) return { kind: "camperStorage", label: "Open camper storage", verb: "Open" };
+    if (nearStation(st.storage, 34 * 2)) return { kind: "camperStorage", label: "Open camper storage", verb: "Open" };
     return null;
   }
 
@@ -1947,7 +1947,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (state.driving) return { kind: "vehicle", label: "Get out", verb: "Exit" };
     // People come first: a shopkeeper stands behind a counter, and the counter
     // should not swallow the conversation.
-    const near = folkNear(state.folk, state.player.x, state.player.y, state.clock, 34, world);
+    const near = folkNear(state.folk, state.player.x, state.player.y, state.clock, 34 * 2, world);
     if (near) {
       const f = near.folk;
       if (f.prof === "innkeeper") {

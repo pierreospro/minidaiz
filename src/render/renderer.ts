@@ -1,5 +1,8 @@
 import { buildArt, type Art, type Ctx, type Factory, type Sprite } from "./art";
 import { drawVehicleArt } from "./vehicles";
+
+/** World art units: sprite and figure sizes are authored at half the tile size. */
+const ART = 2;
 import { fbm, hash2 } from "../engine/rng";
 import { CAMPER, nightAmount, REACH, type DroppedItem, type GameState, type Structure } from "../sim/sim";
 import type { Zombie } from "../sim/combat";
@@ -124,7 +127,7 @@ const MOTTLE = [
   "rgba(255,238,196,0.03)",
   "rgba(255,238,196,0.05)",
 ] as const;
-export const ISO_K = 1.45; // isometric zoom: 1 world px -> ISO_K on screen
+export const ISO_K = 1.05; // isometric zoom: 1 world px -> ISO_K on screen
 const MOTTLE_STEP = 2;
 const MOTTLE_N = WORLD_TILES / MOTTLE_STEP;
 
@@ -263,7 +266,12 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
   }
 
   function drawVehicle(ctx: Ctx, v: Vehicle, x: number, y: number, driving: boolean): void {
-    drawVehicleArt(ctx, v.kind, v.angle, v.speed, v.hp, v.armor, x, y, driving);
+    // vehicle art is authored at 16 px units like the rest of the sprites
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(ART, ART);
+    drawVehicleArt(ctx, v.kind, v.angle, v.speed, v.hp, v.armor, 0, 0, driving);
+    ctx.restore();
   }
 
   function drawProp(ctx: Ctx, p: Prop, ox: number, oy: number, elapsed: number): void {
@@ -271,46 +279,46 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     switch (p.kind) {
       case "tree": {
         const sway = Math.sin(elapsed * 0.9 + p.x * 0.05) > 0.6 ? 1 : 0;
-        blit(ctx, art.trees[v % art.trees.length], ox - 18 + sway, oy - 41);
+        blit(ctx, art.trees[v % art.trees.length], ox - 18 * ART + sway, oy - 41 * ART);
         break;
       }
       case "pine": {
         const sway = Math.sin(elapsed * 0.8 + p.x * 0.04) > 0.65 ? 1 : 0;
-        blit(ctx, art.pines[v % art.pines.length], ox - 18 + sway, oy - 47);
+        blit(ctx, art.pines[v % art.pines.length], ox - 18 * ART + sway, oy - 47 * ART);
         break;
       }
       case "rock":
-        blit(ctx, art.rocks[v % art.rocks.length], ox - 11, oy - 15);
+        blit(ctx, art.rocks[v % art.rocks.length], ox - 11 * ART, oy - 15 * ART);
         break;
       case "bush":
-        blit(ctx, art.bushes[v % art.bushes.length], ox - 12, oy - 15);
+        blit(ctx, art.bushes[v % art.bushes.length], ox - 12 * ART, oy - 15 * ART);
         break;
       case "deadTree":
-        blit(ctx, art.deadTrees[v % art.deadTrees.length], ox - 15, oy - 41);
+        blit(ctx, art.deadTrees[v % art.deadTrees.length], ox - 15 * ART, oy - 41 * ART);
         break;
       case "log":
-        blit(ctx, art.logs[v % art.logs.length], ox - 15, oy - 13);
+        blit(ctx, art.logs[v % art.logs.length], ox - 15 * ART, oy - 13 * ART);
         break;
       case "reed":
-        blit(ctx, art.reeds[v % art.reeds.length], ox - 9, oy - 19);
+        blit(ctx, art.reeds[v % art.reeds.length], ox - 9 * ART, oy - 19 * ART);
         break;
       case "flower":
-        blit(ctx, art.flowers[v % art.flowers.length], ox - 7, oy - 11);
+        blit(ctx, art.flowers[v % art.flowers.length], ox - 7 * ART, oy - 11 * ART);
         break;
       case "hayBale":
-        blit(ctx, art.hayBales[v % art.hayBales.length], ox - 13, oy - 17);
+        blit(ctx, art.hayBales[v % art.hayBales.length], ox - 13 * ART, oy - 17 * ART);
         break;
       case "fence":
-        blit(ctx, art.fences[v % art.fences.length], ox - 11, oy - 19);
+        blit(ctx, art.fences[v % art.fences.length], ox - 11 * ART, oy - 19 * ART);
         break;
       case "wall":
-        blit(ctx, art.walls[v % art.walls.length], ox - 14, oy - 21);
+        blit(ctx, art.walls[v % art.walls.length], ox - 14 * ART, oy - 21 * ART);
         break;
       case "well":
-        blit(ctx, art.wells[0], ox - 14, oy - 25);
+        blit(ctx, art.wells[0], ox - 14 * ART, oy - 25 * ART);
         break;
       case "tent":
-        blit(ctx, art.tent, ox - 16, oy - 23);
+        blit(ctx, art.tent, ox - 16 * ART, oy - 23 * ART);
         break;
       case "fire":
         drawFire(ctx, ox, oy, elapsed);
@@ -419,8 +427,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     if (st.kind === "wall" || st.kind === "door" || st.kind === "floor") {
       const x0 = st.x - TILE / 2;
       const y0 = st.y - TILE / 2;
-      const H = st.kind === "floor" ? 2 : 14;
-      const lift = (st.z ?? 0) * 14;
+      const H = st.kind === "floor" ? 4 : 28;
+      const lift = (st.z ?? 0) * 28;
       const at = (wx: number, wy: number, hh: number): [number, number] => [
         isoX(wx, wy),
         isoY(wx, wy) - (lift + hh) * ISO_K,
@@ -606,7 +614,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
 
   function drawZombieBody(ctx: Ctx, z: Zombie, ox: number, oy: number, elapsed: number): void {
     if (z.dead) {
-      blit(ctx, art.corpse, ox - 15, oy - 12);
+      blit(ctx, art.corpse, ox - 15 * ART, oy - 12 * ART);
       return;
     }
     drawShadow(ctx, ox, oy, 5.5);
@@ -777,7 +785,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     const reach = (VW + VH) / ISO_K;
     const start = lowerBound(props, centerY - reach - 64);
     const end = lowerBound(props, centerY + reach + 64);
-    const pzLift = (state.player.pz ?? 0) * 14 * ISO_K;
+    const pzLift = (state.player.pz ?? 0) * 28 * ISO_K;
     const playerX = isoX(state.player.x, state.player.y);
     const playerY = isoY(state.player.x, state.player.y);
     let playerDrawn = false;
@@ -1112,13 +1120,13 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         lc.arc(gx, gy, r, 0, Math.PI * 2);
         lc.fill();
       };
-      glow(playerX, playerY - 8, (state.flashlightOn ? 148 : 74) + Math.sin(elapsed * 2.3) * 2, 0.92);
+      glow(playerX, playerY - 8, (state.flashlightOn ? 300 : 150) + Math.sin(elapsed * 2.3) * 2, 0.92);
       for (const c of world.containers) {
         if (c.kind !== "car") continue;
         const ox = isoX(c.x, c.y);
         const oy = isoY(c.x, c.y);
         if (ox < -90 || ox > VW + 90) continue;
-        glow(ox, oy - 4, 70, 0.4);
+        glow(ox, oy - 4, 140, 0.4);
       }
       for (let i = start; i < end; i++) {
         const p = props[i] as Prop;
@@ -1126,14 +1134,14 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         const ox = isoX(p.x, p.y);
         const oy = isoY(p.x, p.y);
         if (ox < -90 || ox > VW + 90) continue;
-        glow(ox, oy - 4, 92 + Math.sin(elapsed * 7 + i) * 4, 0.85);
+        glow(ox, oy - 4, 184 + Math.sin(elapsed * 7 + i) * 6, 0.85);
       }
       for (const st of state.structures) {
         if (st.kind !== "campfire") continue;
         const ox = isoX(st.x, st.y);
         const oy = isoY(st.x, st.y);
         if (ox < -90 || ox > VW + 90) continue;
-        glow(ox, oy - 4, 90, 0.8);
+        glow(ox, oy - 4, 180, 0.8);
       }
       lc.globalCompositeOperation = "source-over";
       ctx.drawImage(light.canvas, 0, 0, VW, VH);
@@ -1237,6 +1245,10 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.closePath();
       ctx.fill();
     };
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(ART, ART);
+    ctx.translate(-ox, -oy);
     switch (kind) {
       case "bed": {
         ctx.fillStyle = "#3b3227";
@@ -1318,6 +1330,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         box(8, "#7d6a4e", "#5c4d38", "#473a29");
         break;
     }
+    ctx.restore()
   }
 
   function drawFolk(
@@ -1330,46 +1343,74 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const pose = folkPose(f, state.clock, world);
       const fx = isoX(pose.x, pose.y);
       const fy = isoY(pose.x, pose.y);
-      if (fx < -50 || fx > VW + 50 || fy < -60 || fy > VH + 60) continue;
+      if (fx < -80 || fx > VW + 80 || fy < -90 || fy > VH + 90) continue;
       const dxp = pose.x - state.player.x;
       const dyp = pose.y - state.player.y;
       const dist2 = dxp * dxp + dyp * dyp;
       const look = FOLK_LOOK[f.prof];
-      drawShadow(ctx, fx, fy, 5);
+      drawShadow(ctx, fx, fy, 6 * ART);
       const bob = pose.working ? Math.sin(elapsed * 2.6 + f.id) * 0.7 : 0;
+      const stride = pose.inside ? 0 : Math.sin(elapsed * 5.4 + f.id * 1.7) * 0.9;
+
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.scale(ART, ART);
+
+      // legs
+      ctx.fillStyle = "#3a3730";
+      ctx.beginPath();
+      ctx.roundRect(-4 + stride * 0.6, -6, 3.4, 6.4, 1.4);
+      ctx.roundRect(0.6 - stride * 0.6, -6, 3.4, 6.4, 1.4);
+      ctx.fill();
+      // torso
       ctx.fillStyle = look.body;
       ctx.beginPath();
-      ctx.roundRect(fx - 4.4, fy - 19 + bob, 8.8, 13, 3);
+      ctx.roundRect(-4.6, -19 + bob, 9.2, 14, 3);
       ctx.fill();
+      // apron / work wear
       ctx.fillStyle = look.apron;
-      ctx.fillRect(fx - 3.6, fy - 13 + bob, 7.2, 6);
+      ctx.beginPath();
+      ctx.roundRect(-3.8, -12.5 + bob, 7.6, 7, 1.6);
+      ctx.fill();
+      // arms
+      ctx.fillStyle = look.body;
+      ctx.beginPath();
+      ctx.roundRect(-6 + stride * 0.4, -18 + bob, 2.2, 8, 1);
+      ctx.roundRect(3.8 - stride * 0.4, -18 + bob, 2.2, 8, 1);
+      ctx.fill();
+      // head + hair
       ctx.fillStyle = "#c9a67e";
       ctx.beginPath();
-      ctx.arc(fx, fy - 22 + bob, 3.6, 0, Math.PI * 2);
+      ctx.arc(0, -22.4 + bob, 3.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = look.hat;
       ctx.beginPath();
-      ctx.ellipse(fx, fy - 24 + bob, 5.2, 2.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -25 + bob, 5.4, 2.2, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, -25.6 + bob, 2.6, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
       if (pose.working) {
         ctx.strokeStyle = "rgba(240,196,99,0.28)";
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.ellipse(fx, fy, 11, 4, 0, 0, Math.PI * 2);
+        ctx.ellipse(fx, fy, 16, 6, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
-      if (dist2 < 110 * 110) {
-        ctx.font = "600 8.5px -apple-system, BlinkMacSystemFont, sans-serif";
+      if (dist2 < 150 * 150) {
+        ctx.font = "600 10px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         const label = `${f.name}`;
-        const w = ctx.measureText(label).width + 9;
+        const w = ctx.measureText(label).width + 10;
         ctx.fillStyle = "rgba(13,17,16,0.7)";
         ctx.beginPath();
-        ctx.roundRect(fx - w / 2, fy - 38, w, 11, 3);
+        ctx.roundRect(fx - w / 2, fy - 66, w, 13, 3);
         ctx.fill();
         ctx.fillStyle = "#e8dcc0";
-        ctx.fillText(label, fx, fy - 32.5);
+        ctx.fillText(label, fx, fy - 59.5);
       }
     }
   }
@@ -1397,7 +1438,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       if (Math.min(nw[1], ne[1], se[1], sw[1]) > VH + 90) continue;
       if (Math.max(nw[1], ne[1], se[1], sw[1]) < -160) continue;
 
-      const H = 34;
+      const H = 68;
       const up = (p: P, h: number): P => [p[0], p[1] - h * ISO_K];
       const t = { nw: up(nw, H), ne: up(ne, H), se: up(se, H), sw: up(sw, H) };
       const solid = b.kind === "shop" || b.kind === "police" || b.kind === "clinic" || b.kind === "pharmacy";
@@ -1436,7 +1477,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       // door on the south wall, where the tile grid opens up
       const doorMid: P = [isoX(b.doorX, y1), isoY(b.doorX, y1)];
       const doorW = 11;
-      const doorTop = doorMid[1] - 22 * ISO_K;
+      const doorTop = doorMid[1] - 44 * ISO_K;
       ctx.fillStyle = "#4a3626";
       ctx.fillRect(doorMid[0] - doorW, doorTop, doorW * 2, doorMid[1] - doorTop);
       ctx.fillStyle = "#5d4430";
@@ -1447,7 +1488,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const glow = 0.55 + Math.sin(state.clock * 0.4 + b.id) * 0.12;
       for (const wx of [b.x + 2, b.x + b.w - 2]) {
         const wm: P = [isoX(wx * TILE, y1), isoY(wx * TILE, y1)];
-        const wy = wm[1] - 20 * ISO_K;
+        const wy = wm[1] - 40 * ISO_K;
         ctx.fillStyle = "#3b2c1e";
         ctx.fillRect(wm[0] - 5, wy, 10, 8);
         ctx.fillStyle = `rgba(255,214,138,${glow.toFixed(3)})`;
@@ -1459,8 +1500,8 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       // pitched roof: ridge along the building's long axis
       const eave = 3;
       const ymid = (y0 + y1) / 2;
-      const r0: P = [isoX(x0 - eave, ymid), isoY(x0 - eave, ymid) - (H + 20) * ISO_K];
-      const r1: P = [isoX(x1 + eave, ymid), isoY(x1 + eave, ymid) - (H + 20) * ISO_K];
+      const r0: P = [isoX(x0 - eave, ymid), isoY(x0 - eave, ymid) - (H + 40) * ISO_K];
+      const r1: P = [isoX(x1 + eave, ymid), isoY(x1 + eave, ymid) - (H + 40) * ISO_K];
       const seE: P = [isoX(x1 + eave, y1 + eave), isoY(x1 + eave, y1 + eave) - H * ISO_K];
       const swE: P = [isoX(x0 - eave, y1 + eave), isoY(x0 - eave, y1 + eave) - H * ISO_K];
       const neE: P = [isoX(x1 + eave, y0 - eave), isoY(x1 + eave, y0 - eave) - H * ISO_K];
@@ -1500,7 +1541,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
 
       // chimney, with a curl of smoke on cold evenings
       const chX = isoX(x0 + (x1 - x0) * 0.72, ymid);
-      const chY = isoY(x0 + (x1 - x0) * 0.72, ymid) - (H + 20) * ISO_K;
+      const chY = isoY(x0 + (x1 - x0) * 0.72, ymid) - (H + 40) * ISO_K;
       ctx.fillStyle = solid ? "#6d6255" : "#7a5a44";
       ctx.fillRect(chX - 4, chY - 12, 8, 13);
       ctx.fillStyle = "#4b4038";

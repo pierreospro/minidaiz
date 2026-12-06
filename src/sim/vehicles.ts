@@ -53,7 +53,7 @@ export function vehicleName(v: Vehicle | null | undefined): string {
 
 export function nearestVehicle(s: GameState): Vehicle | null {
   let best: Vehicle | null = null;
-  let bestD = 42 * 42;
+  let bestD = 42 * 42 * 4;
   for (const v of s.vehicles) {
     const d = (v.x - s.player.x) ** 2 + (v.y - s.player.y) ** 2;
     if (d < bestD) {

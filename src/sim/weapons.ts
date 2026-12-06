@@ -1,4 +1,5 @@
 import type { GameState } from "./sim";
+import { U } from "./world";
 
 export type WeaponId = "pistol" | "smg" | "rifle" | "carbine" | "shotgun";
 export type AttachmentId = "scope" | "suppressor" | "extMag";
@@ -33,7 +34,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 26,
     pellets: 1,
     spread: 0.1,
-    range: 260,
+    range: 260 * U,
     cooldown: 0.26,
     mag: 8,
     reload: 1.3,
@@ -47,7 +48,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 17,
     pellets: 1,
     spread: 0.12,
-    range: 215,
+    range: 215 * U,
     cooldown: 0.11,
     mag: 25,
     reload: 1.7,
@@ -61,7 +62,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 62,
     pellets: 1,
     spread: 0.035,
-    range: 520,
+    range: 520 * U,
     cooldown: 0.95,
     mag: 5,
     reload: 2,
@@ -75,7 +76,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 44,
     pellets: 1,
     spread: 0.055,
-    range: 420,
+    range: 420 * U,
     cooldown: 0.32,
     mag: 10,
     reload: 1.9,
@@ -89,7 +90,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 13,
     pellets: 6,
     spread: 0.17,
-    range: 185,
+    range: 185 * U,
     cooldown: 1,
     mag: 6,
     reload: 2.2,

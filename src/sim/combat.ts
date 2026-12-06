@@ -1,5 +1,5 @@
 import { hash2 } from "../engine/rng";
-import { blockedAt, inTown, townOf, WORLD_PX, type World } from "./world";
+import { blockedAt, inTown, townOf, U, WORLD_PX, type World } from "./world";
 import type { LootStack } from "./loot";
 import { addInfection, addWound, applyDamage, armWoundPenalty, bandage as patchWounds, spendStamina } from "./survival";
 import {
@@ -18,7 +18,7 @@ import { gainProficiency, profDamageMul, profLevel, profSpreadMul } from "./prof
 import { solidAt, type Dir, type GameState } from "./sim";
 
 export const PLAYER_MAX_HP = 100;
-export const MELEE_RANGE = 34;
+export const MELEE_RANGE = 34 * 2;
 export const MELEE_DAMAGE = 38;
 export const MELEE_COOLDOWN = 0.42;
 export const CORPSE_LIFE = 75;
@@ -157,7 +157,7 @@ function addParticles(
 ): void {
   for (let i = 0; i < count; i++) {
     const a = hash2(seed, i * 17 + 3, s.ticks) * TAU;
-    const sp = 18 + hash2(seed + i, s.ticks, 91) * 46;
+    const sp = (18 + hash2(seed + i, s.ticks, 91) * 46) * U;
     const life = 0.28 + hash2(i, seed, s.ticks + 5) * 0.42;
     if (s.particles.length >= 180) s.particles.shift();
     s.particles.push({
@@ -358,7 +358,7 @@ function gunshot(s: GameState, w: World): boolean {
     for (const [fx, fy] of soft) {
       const dx = fx - sx;
       const dy = fy - sy;
-      if (dx * dx + dy * dy < 144) return true;
+      if (dx * dx + dy * dy < 144 * U * U) return true;
     }
     return false;
   };
@@ -390,8 +390,8 @@ function gunshot(s: GameState, w: World): boolean {
       for (const z of s.zombies) {
         if (z.dead) continue;
         const dx = z.x - sx;
-        const dy = z.y - 9 - sy;
-        if (dx * dx + dy * dy <= 81) {
+        const dy = z.y - 9 * U - sy;
+        if (dx * dx + dy * dy <= 81 * U * U) {
           hit = z;
           hitDist = d;
           break;
@@ -457,23 +457,23 @@ function trySpawn(s: GameState, w: World): void {
   const target = night > 0.5 ? NIGHT_TARGET : DAY_TARGET;
   if (aliveZombies(s) >= target || s.zombies.length >= ZOMBIE_MAX) return;
 
-  for (let attempt = 0; attempt < 9; attempt++) {
+  for (let attempt = 0; attempt < 14; attempt++) {
     const a = hash2(s.ticks, attempt * 31 + 1, s.seed) * TAU;
-    const dist = 260 + hash2(attempt * 7 + 5, s.ticks, s.seed ^ 0x9e37) * 160;
+    const dist = (260 + hash2(attempt * 7 + 5, s.ticks, s.seed ^ 0x9e37) * 160) * U;
     const x = p.x + Math.cos(a) * dist;
     const y = p.y + Math.sin(a) * dist;
     if (x < 40 || y < 40 || x > WORLD_PX - 40 || y > WORLD_PX - 40) continue;
     if (blockedAt(w, x, y)) continue;
-    if (inTown(w, x, y, 90)) continue;
+    if (inTown(w, x, y, 90 * U)) continue;
     const hx = x - w.spawn.x;
     const hy = y - w.spawn.y;
-    if (hx * hx + hy * hy < 340 * 340) continue;
+    if (hx * hx + hy * hy < 340 * 340 * U * U) continue;
     let crowded = false;
     for (const z of s.zombies) {
       if (z.dead) continue;
       const zdx = z.x - x;
       const zdy = z.y - y;
-      if (zdx * zdx + zdy * zdy < 46 * 46) {
+      if (zdx * zdx + zdy * zdy < 46 * 46 * U * U) {
         crowded = true;
         break;
       }

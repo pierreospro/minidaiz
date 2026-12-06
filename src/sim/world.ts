@@ -2,7 +2,9 @@ import { fbm, hash2 } from "../engine/rng";
 import { BIOME, pickBiome } from "./biomes";
 import { rollLoot, type ContainerKind, type LootStack, type LootType } from "./loot";
 
-export const TILE = 16;
+export const TILE = 32;
+/** World units moved from the old 16 px grid: multiply absolute px by this. */
+export const U = TILE / 16;
 export const WORLD_TILES = 1024;
 export const WORLD_PX = TILE * WORLD_TILES;
 export const MAX_POIS = 80;

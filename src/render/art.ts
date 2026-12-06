@@ -20,17 +20,17 @@ export interface Sprite {
 const TAU = Math.PI * 2;
 
 const P = {
-  grass: "#557d46",
-  grassDark: "#3c5f38",
-  dirt: "#8a6d4c",
-  sand: "#c4ac7c",
-  water: "#356c84",
-  deep: "#1d4557",
-  rock: "#727680",
-  road: "#52524d",
+  grass: "#566b3f",
+  grassDark: "#3d5133",
+  dirt: "#8a7357",
+  sand: "#b9a276",
+  water: "#3b6673",
+  deep: "#24434f",
+  rock: "#6c6f76",
+  road: "#4a4842",
   leafDark: "#1f3a1c",
   leaf: "#315a2b",
-  leafLight: "#5f9350",
+  leafLight: "#6f8a52",
   trunk: "#4a3420",
   trunkLight: "#6a4c2d",
   wood: "#7a5c38",
@@ -104,10 +104,18 @@ function radial(ctx: Ctx, x: number, y: number, r0: number, r1: number, stops: A
   return g;
 }
 
+/** Art is authored in 16 px units; the world grid is 32 px, so every sprite
+ *  is rasterised at twice the authoring size. Detail is added in 32 px space
+ *  by the makers that care (ground, walls), the rest scales coherently. */
+export const ART = 2;
+
 function sprite(f: Factory, w: number, h: number, draw: (ctx: Ctx) => void): Sprite {
-  const { canvas, ctx } = f(w, h);
+  const { canvas, ctx } = f(w * ART, h * ART);
+  ctx.save();
+  ctx.scale(ART, ART);
   draw(ctx);
-  return { canvas, w, h };
+  ctx.restore();
+  return { canvas, w: w * ART, h: h * ART };
 }
 
 function blobPath(ctx: Ctx, cx: number, cy: number, r: number, seed: number, squash = 0.88, rough = 0.14): void {
@@ -143,13 +151,145 @@ function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: numb
 function makeGround(f: Factory, type: string, seed: number): Sprite[] {
   const out: Sprite[] = [];
   for (let v = 0; v < 4; v++) {
-    out.push(
-      sprite(f, 16, 16, (ctx) => {
-        drawGround(ctx, type, seed * 977 + v * 131);
-      }),
-    );
+    const s = seed * 977 + v * 131;
+    const { canvas, ctx } = f(32, 32);
+    ctx.save();
+    ctx.scale(2, 2);
+    drawGround(ctx, type, s);
+    ctx.restore();
+    groundDetail(ctx, type, s);
+    out.push({ canvas, w: 32, h: 32 });
   }
   return out;
+}
+
+/** Second pass at full 32 px resolution: blades, grit, cracks, kerb wear. */
+function groundDetail(ctx: Ctx, type: string, seed: number): void {
+  const rnd = mulberry32(seed + 7717);
+  const spot = (x: number, y: number, rx: number, ry: number, color: string): void => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rnd() * 3, 0, TAU);
+    ctx.fill();
+  };
+  switch (type) {
+    case "grass":
+    case "grassDark": {
+      const dark = type === "grass" ? "rgba(26,44,24,0.34)" : "rgba(18,32,18,0.4)";
+      const lite = type === "grass" ? "rgba(126,163,84,0.34)" : "rgba(96,132,70,0.3)";
+      for (let i = 0; i < 46; i++) {
+        const x = rnd() * 32;
+        const y = rnd() * 32;
+        const h = 1.6 + rnd() * 3.4;
+        ctx.strokeStyle = rnd() < 0.45 ? lite : dark;
+        ctx.lineWidth = rnd() < 0.25 ? 1.1 : 0.65;
+        ctx.beginPath();
+        ctx.moveTo(x, y + h);
+        ctx.quadraticCurveTo(x + (rnd() - 0.5) * 1.6, y + h * 0.5, x + (rnd() - 0.5) * 2.4, y);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 5; i++) spot(rnd() * 32, rnd() * 32, 0.7 + rnd(), 0.5 + rnd() * 0.6, "rgba(58,48,34,0.28)");
+      if (rnd() < 0.4) {
+        // a bit of litter so fields are not carpets
+        const lx = 4 + rnd() * 24;
+        const ly = 4 + rnd() * 24;
+        ctx.fillStyle = "rgba(168,150,110,0.5)";
+        ctx.fillRect(lx, ly, 1.6 + rnd() * 2, 0.9);
+      }
+      break;
+    }
+    case "dirt": {
+      for (let i = 0; i < 26; i++) spot(rnd() * 32, rnd() * 32, 0.5 + rnd() * 1.6, 0.4 + rnd(), rnd() < 0.5 ? "rgba(150,124,92,0.4)" : "rgba(78,60,42,0.42)");
+      for (let i = 0; i < 5; i++) {
+        ctx.strokeStyle = "rgba(58,44,30,0.3)";
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        const x = rnd() * 32;
+        const y = rnd() * 32;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 2 + rnd() * 4, y + (rnd() - 0.5) * 2);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "road": {
+      for (let i = 0; i < 30; i++) spot(rnd() * 32, rnd() * 32, 0.5 + rnd() * 1.4, 0.4 + rnd(), rnd() < 0.5 ? "rgba(118,118,110,0.4)" : "rgba(48,48,45,0.45)");
+      ctx.strokeStyle = "rgba(28,28,26,0.4)";
+      ctx.lineWidth = 0.8;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        let x = rnd() * 32;
+        let y = rnd() * 32;
+        ctx.moveTo(x, y);
+        for (let k = 0; k < 3; k++) {
+          x += (rnd() - 0.5) * 7;
+          y += (rnd() - 0.5) * 7;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      // tar patch
+      if (rnd() < 0.35) spot(6 + rnd() * 20, 6 + rnd() * 20, 2.5 + rnd() * 2.5, 1.6 + rnd(), "rgba(38,38,36,0.5)");
+      break;
+    }
+    case "sand": {
+      for (let i = 0; i < 34; i++) spot(rnd() * 32, rnd() * 32, 0.4 + rnd() * 1.2, 0.3 + rnd() * 0.8, rnd() < 0.5 ? "rgba(216,198,156,0.42)" : "rgba(150,131,94,0.4)");
+      break;
+    }
+    case "water":
+    case "deep": {
+      for (let i = 0; i < 4; i++) {
+        const y = 4 + i * 7 + rnd() * 2;
+        ctx.strokeStyle = type === "water" ? "rgba(178,216,226,0.22)" : "rgba(120,164,178,0.18)";
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(2 + rnd() * 6, y);
+        ctx.quadraticCurveTo(16, y - 1.6, 30 - rnd() * 6, y);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "rock":
+    case "scree": {
+      for (let i = 0; i < 18; i++) {
+        const x = rnd() * 30;
+        const y = rnd() * 30;
+        ctx.fillStyle = rnd() < 0.5 ? "rgba(140,144,152,0.5)" : "rgba(58,60,66,0.5)";
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 1.6 + rnd() * 3, y + 0.4);
+        ctx.lineTo(x + 1.2 + rnd() * 2.4, y + 2 + rnd());
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    }
+    case "woodFloor": {
+      ctx.strokeStyle = "rgba(46,32,18,0.35)";
+      ctx.lineWidth = 0.9;
+      for (let i = 1; i < 8; i++) {
+        ctx.beginPath();
+        ctx.moveTo(0, i * 4 + 0.5);
+        ctx.lineTo(32, i * 4 + 0.5);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 10; i++) {
+        ctx.strokeStyle = "rgba(96,68,40,0.28)";
+        ctx.lineWidth = 0.6;
+        const y = rnd() * 32;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(32, y + (rnd() - 0.5) * 2);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "concreteFloor":
+    case "wallTile": {
+      for (let i = 0; i < 12; i++) spot(rnd() * 32, rnd() * 32, 0.6 + rnd() * 1.8, 0.5 + rnd(), rnd() < 0.5 ? "rgba(150,148,140,0.32)" : "rgba(88,86,80,0.34)");
+      break;
+    }
+  }
 }
 
 function drawGround(ctx: Ctx, type: string, seed: number): void {

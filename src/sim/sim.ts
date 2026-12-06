@@ -1,4 +1,4 @@
-import { blockedAt, WORLD_PX, type World } from "./world";
+import { blockedAt, U, WORLD_PX, type World } from "./world";
 import { canStand, floorAtLevel, stairsAt, updateStructures } from "./base";
 import { createVehicles, updateVehicle, type Vehicle } from "./vehicles";
 import { createDog, spawnBandits, updateDog, type Dog } from "./people";
@@ -311,8 +311,8 @@ export function createState(world: World): GameState {
   };
 }
 
-const WALK = 50;
-const SPRINT = 82;
+const WALK = 50 * U;
+const SPRINT = 82 * U;
 
 export function step(s: GameState, w: World, inp: InputState): void {
   if (s.dead) return;
@@ -551,7 +551,7 @@ export function storeAllLoot(s: GameState, w: World, source: LootSource): number
 export function spawnDrop(s: GameState, id: string, n: number): DroppedItem {
   const count = Math.max(1, Math.floor(n));
   for (const d of s.drops) {
-    if (d.item === id && Math.hypot(d.x - s.player.x, d.y - s.player.y) < 26) {
+    if (d.item === id && Math.hypot(d.x - s.player.x, d.y - s.player.y) < 26 * U) {
       d.n += count;
       return d;
     }
