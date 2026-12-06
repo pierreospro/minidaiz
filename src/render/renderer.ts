@@ -1543,14 +1543,20 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
 
         // siding: planks on timber, courses on brick/plaster
         const rows = brick ? 12 : barn ? 9 : 7;
+        ctx.strokeStyle = "rgba(42,31,20,0.26)";
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
         for (let r = 1; r < rows; r++) {
           const v = r / rows;
-          const dark = brick && r % 1 === 0 ? 0.3 : barn ? 0.26 : 0.2;
-          ctx.globalAlpha = dark;
-          line(at(0, v), at(1, v), "#2a1f14", 0.8);
-          ctx.globalAlpha = 1;
+          const a0 = at(0, v);
+          const a1 = at(1, v);
+          ctx.moveTo(a0[0], a0[1]);
+          ctx.lineTo(a1[0], a1[1]);
         }
+        ctx.stroke();
         if (brick) {
+          ctx.strokeStyle = "rgba(58,44,30,0.2)";
+          ctx.beginPath();
           for (let r = 0; r < rows; r++) {
             const v0 = r / rows;
             const v1 = (r + 1) / rows;
@@ -1558,11 +1564,13 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
             for (let c = 0; c < 6; c++) {
               const u = (c + off) / 6;
               if (u <= 0 || u >= 1) continue;
-              ctx.globalAlpha = 0.22;
-              line(at(u, v0), at(u, v1), "#3a2c1e", 0.8);
-              ctx.globalAlpha = 1;
+              const b0 = at(u, v0);
+              const b1 = at(u, v1);
+              ctx.moveTo(b0[0], b0[1]);
+              ctx.lineTo(b1[0], b1[1]);
             }
           }
+          ctx.stroke();
         }
         // vertical corner boards
         ctx.globalAlpha = 0.3;
@@ -1688,15 +1696,21 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       // south slope, shaded in courses
       poly([swE, seE, rB, rA], roofTop);
       const courses = 9;
+      ctx.strokeStyle = "rgba(21,15,10,0.13)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
       for (let i = 1; i < courses; i++) {
         const k = i / courses;
         const a1 = lerp2(swE, rA, k);
         const b1 = lerp2(seE, rB, k);
-        ctx.globalAlpha = i % 2 === 0 ? 0.16 : 0.1;
-        line(a1, b1, "#150f0a", 1);
-        ctx.globalAlpha = 1;
+        ctx.moveTo(a1[0], a1[1]);
+        ctx.lineTo(b1[0], b1[1]);
       }
+      ctx.stroke();
       // staggered shingle tabs
+      ctx.strokeStyle = "rgba(26,18,12,0.12)";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
       for (let i = 0; i < courses; i++) {
         const k0 = i / courses;
         const k1 = (i + 1) / courses;
@@ -1710,22 +1724,28 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
           if (u <= 0.02 || u >= 0.98) continue;
           const t0 = lerp2(a0, b0, u);
           const t1 = lerp2(a1, b1, u);
-          ctx.globalAlpha = 0.13;
-          line(t0, t1, "#1a120c", 0.8);
-          ctx.globalAlpha = 1;
-        }
-        // a few broken/missing shingles for wear
-        if ((b.id + i) % 4 === 0) {
-          const u = 0.2 + ((b.id * 7 + i * 11) % 60) / 100;
-          const p0 = lerp2(a1, b1, u);
-          const p1 = lerp2(a1, b1, Math.min(0.99, u + 0.05));
-          const p2 = lerp2(a0, b0, Math.min(0.99, u + 0.05));
-          const p3 = lerp2(a0, b0, u);
-          ctx.globalAlpha = 0.5;
-          poly([p0, p1, p2, p3], "#2b1c14");
-          ctx.globalAlpha = 1;
+          ctx.moveTo(t0[0], t0[1]);
+          ctx.lineTo(t1[0], t1[1]);
         }
       }
+      ctx.stroke();
+      // a few broken/missing shingles for wear
+      ctx.globalAlpha = 0.45;
+      for (let i = 0; i < courses; i++) {
+        if ((b.id + i) % 4 !== 0) continue;
+        const k0 = i / courses;
+        const k1 = (i + 1) / courses;
+        const a0 = lerp2(swE, rA, k0);
+        const b0 = lerp2(seE, rB, k0);
+        const a1 = lerp2(swE, rA, k1);
+        const b1 = lerp2(seE, rB, k1);
+        const u = 0.2 + ((b.id * 7 + i * 11) % 60) / 100;
+        poly(
+          [lerp2(a1, b1, u), lerp2(a1, b1, Math.min(0.99, u + 0.05)), lerp2(a0, b0, Math.min(0.99, u + 0.05)), lerp2(a0, b0, u)],
+          "#2b1c14",
+        );
+      }
+      ctx.globalAlpha = 1;
       // gable end (east) in wall tone with trim
       poly([neE, seE, rB], barn ? "#7a5c3c" : solid ? "#a99a7e" : "#b6a480");
       ctx.globalAlpha = 0.2;
