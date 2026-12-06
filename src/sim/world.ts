@@ -38,7 +38,13 @@ export type PropKind =
   | "hayBale"
   | "fence"
   | "wall"
-  | "well";
+  | "well"
+  | "bench"
+  | "bin"
+  | "lamp"
+  | "crateStack"
+  | "sign"
+  | "hydrant";
 
 const BLOCKING: Record<PropKind, boolean> = {
   tree: true,
@@ -55,6 +61,12 @@ const BLOCKING: Record<PropKind, boolean> = {
   fence: true,
   wall: true,
   well: true,
+  bench: false,
+  bin: true,
+  lamp: true,
+  crateStack: true,
+  sign: true,
+  hydrant: true,
 };
 
 export interface Prop {
@@ -781,6 +793,13 @@ export function generateWorld(seed: number): World {
         tiles[i] = G.Road;
         blocked[i] = 0;
       }
+      // paved verges: a street needs pavements, not mud right up to the tarmac
+      for (const y of [ty - 2, ty + 1]) {
+        const i = y * WORLD_TILES + x;
+        if (tiles[i] === G.Road || tiles[i] === G.Wall) continue;
+        tiles[i] = G.Concrete;
+        blocked[i] = 0;
+      }
     }
     for (const slot of TOWN_SLOTS) {
       const kind = TOWN_KINDS[Math.floor(hash2(tx + slot.x, ty + slot.y, seed + 601) * TOWN_KINDS.length)]!;
@@ -793,6 +812,25 @@ export function generateWorld(seed: number): World {
     addContainer("crate", tx - 2, ty + 2, "generic", 2);
     addContainer("barrel", tx + 3, ty - 2, "generic", 1);
     addProp("well", tx, ty + 1, 0);
+    // street furniture along both verges, thickest near the crossing
+    for (let k = -14; k <= 14; k++) {
+      const x = tx + k;
+      const r = hash2(x, ty, seed + 733);
+      const near = 1 - Math.min(1, Math.abs(k) / 15);
+      if (r > 0.42 + near * 0.3) continue;
+      const row = hash2(x, ty + 1, seed + 734) < 0.5 ? ty - 2 : ty + 2;
+      const i = row * WORLD_TILES + x;
+      if (x < 0 || row < 0 || x >= WORLD_TILES || row >= WORLD_TILES) continue;
+      if (tiles[i] === G.Road || tiles[i] === G.Wall || blocked[i] === 1) continue;
+      const pick = hash2(x, row, seed + 735);
+      const v = Math.floor(hash2(x, row, seed + 736) * 2);
+      if (pick < 0.21) addProp("lamp", x, row, 0);
+      else if (pick < 0.41) addProp("bin", x, row, v);
+      else if (pick < 0.63) addProp("bench", x, row, v);
+      else if (pick < 0.77) addProp("crateStack", x, row, v);
+      else if (pick < 0.9) addProp("sign", x, row, 0);
+      else addProp("hydrant", x, row, 0);
+    }
     markPoiArea(tx, ty, POI_RADIUS.town + 2);
 
     pois.push({

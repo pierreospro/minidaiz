@@ -519,6 +519,171 @@ function drawGround(ctx: Ctx, type: string, seed: number): void {
   }
 }
 
+/** Street furniture: the things that make a town read as lived-in. */
+function makeBench(f: Factory, v: number): Sprite {
+  const rnd = mulberry32(3300 + v * 19);
+  return sprite(f, 26, 17, (ctx) => {
+    ctx.fillStyle = "#2f3335";
+    for (const x of [4, 20]) {
+      ctx.fillRect(x, 8, 2.2, 9);
+      ctx.fillRect(x - 1.4, 14.5, 5, 1.6);
+    }
+    for (let i = 0; i < 3; i++) {
+      const y = 7.2 + i * 2.4;
+      ctx.fillStyle = i % 2 ? "#6b4a2c" : "#7d5833";
+      ctx.beginPath();
+      ctx.roundRect(2.5, y, 21, 2.1, 0.7);
+      ctx.fill();
+      ctx.fillStyle = "rgba(20,14,9,0.3)";
+      ctx.fillRect(2.5, y + 1.9, 21, 0.6);
+    }
+    ctx.fillStyle = "#5f4026";
+    ctx.beginPath();
+    ctx.roundRect(2.4, 1.2, 21, 1.9, 0.6);
+    ctx.roundRect(2.6, 3.7, 21, 1.9, 0.6);
+    ctx.fill();
+    ctx.fillStyle = "#33383a";
+    ctx.fillRect(3.2, 1, 1.6, 7);
+    ctx.fillRect(21, 1, 1.6, 7);
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = "rgba(140,148,120,0.18)";
+      ctx.fillRect(4 + rnd() * 18, 1.5 + rnd() * 8, 1.6, 0.8);
+    }
+  });
+}
+
+function makeBin(f: Factory, v: number): Sprite {
+  return sprite(f, 14, 20, (ctx) => {
+    ctx.fillStyle = "#3d4642";
+    ctx.beginPath();
+    ctx.roundRect(2.5, 4, 9, 15, 1.6);
+    ctx.fill();
+    ctx.fillStyle = "#4d5753";
+    ctx.beginPath();
+    ctx.roundRect(2.5, 4, 4.2, 15, 1.4);
+    ctx.fill();
+    ctx.fillStyle = "#2a312e";
+    for (const y of [7.5, 11.5, 15.5]) ctx.fillRect(2.4, y, 9.2, 0.9);
+    ctx.fillStyle = "#586360";
+    ctx.beginPath();
+    ctx.ellipse(7, 4, 4.9, 1.7, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "#20261f";
+    ctx.beginPath();
+    ctx.ellipse(7, 3.6, 3.2, 1.1, 0, 0, TAU);
+    ctx.fill();
+    if (v % 2 === 0) {
+      ctx.fillStyle = "rgba(196,186,158,0.7)";
+      ctx.fillRect(5, 2.2, 2, 1.6);
+      ctx.fillRect(8.4, 2.6, 1.6, 1.2);
+    }
+  });
+}
+
+function makeLamp(f: Factory): Sprite {
+  return sprite(f, 12, 46, (ctx) => {
+    ctx.fillStyle = "#26292b";
+    ctx.beginPath();
+    ctx.roundRect(5.1, 10, 1.9, 35, 0.8);
+    ctx.fill();
+    ctx.fillStyle = "#31353a";
+    ctx.beginPath();
+    ctx.roundRect(4, 42.4, 4.4, 3.2, 1);
+    ctx.fill();
+    ctx.fillStyle = "#2b2f32";
+    ctx.beginPath();
+    ctx.moveTo(4.2, 6.4);
+    ctx.lineTo(7.9, 6.4);
+    ctx.lineTo(9.2, 9.4);
+    ctx.lineTo(3, 9.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#f0d79a";
+    ctx.beginPath();
+    ctx.roundRect(4.2, 7.6, 3.7, 2.2, 0.7);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,229,168,0.35)";
+    ctx.beginPath();
+    ctx.ellipse(6, 8.6, 2.6, 1.2, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = "#2b2f32";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(6, 9.6);
+    ctx.lineTo(6, 10.6);
+    ctx.stroke();
+  });
+}
+
+function makeCrateStack(f: Factory, v: number): Sprite {
+  const rnd = mulberry32(4400 + v * 23);
+  return sprite(f, 20, 22, (ctx) => {
+    const box = (x: number, y: number, w: number, h: number, tone: string): void => {
+      ctx.fillStyle = tone;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 0.8);
+      ctx.fill();
+      ctx.fillStyle = "rgba(28,20,12,0.35)";
+      ctx.fillRect(x, y + h - 1.4, w, 1.4);
+      ctx.fillRect(x + w - 1.4, y, 1.4, h);
+      ctx.fillStyle = "rgba(228,208,168,0.18)";
+      ctx.fillRect(x + 0.8, y + 0.6, w - 1.6, 0.9);
+    };
+    box(2, 10, 9, 9, "#8a6a44");
+    box(10.4, 12, 7.6, 7, "#7a5c38");
+    if (v % 2 === 0) box(4.6, 2.4, 8.6, 8.4, "#93714a");
+    else box(9.6, 4, 7, 7, "#84643c");
+    ctx.strokeStyle = "rgba(46,32,18,0.5)";
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(2, 14.4);
+    ctx.lineTo(18, 14.4);
+    ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = "rgba(60,50,36,0.5)";
+      ctx.fillRect(3 + rnd() * 13, 11 + rnd() * 8, 0.8, 0.8);
+    }
+  });
+}
+
+function makeSign(f: Factory): Sprite {
+  return sprite(f, 16, 28, (ctx) => {
+    ctx.fillStyle = "#4a3826";
+    ctx.fillRect(7, 8, 2, 20);
+    ctx.fillStyle = "#6b5133";
+    ctx.beginPath();
+    ctx.roundRect(1.6, 1.6, 12.8, 8, 1);
+    ctx.fill();
+    ctx.fillStyle = "#efe6cf";
+    ctx.beginPath();
+    ctx.roundRect(2.6, 2.6, 10.8, 6, 0.7);
+    ctx.fill();
+    ctx.fillStyle = "#4a3a26";
+    for (let i = 0; i < 3; i++) ctx.fillRect(3.6, 3.8 + i * 1.6, 6.4 - i * 1.2, 0.8);
+    ctx.fillStyle = "rgba(30,24,16,0.3)";
+    ctx.fillRect(1.6, 8.4, 12.8, 1);
+  });
+}
+
+function makeHydrant(f: Factory): Sprite {
+  return sprite(f, 9, 14, (ctx) => {
+    ctx.fillStyle = "#8f3a2c";
+    ctx.beginPath();
+    ctx.roundRect(2.4, 3.4, 4.2, 9.4, 1.6);
+    ctx.fill();
+    ctx.fillStyle = "#a8452f";
+    ctx.beginPath();
+    ctx.arc(4.5, 3.6, 2.2, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = "#7a3023";
+    ctx.fillRect(0.8, 6.4, 7.4, 1.5);
+    ctx.fillStyle = "#c9b06a";
+    ctx.fillRect(3.9, 2.2, 1.2, 1.2);
+    ctx.fillStyle = "rgba(24,18,14,0.35)";
+    ctx.fillRect(2.4, 12.4, 4.2, 1);
+  });
+}
+
 function makeEdge(f: Factory, type: string, side: number): Sprite {
   const color = P[type as keyof typeof P] ?? P.grass;
   return sprite(f, 16, 16, (ctx) => {
@@ -1923,6 +2088,12 @@ export interface Art {
   fences: Sprite[];
   walls: Sprite[];
   wells: Sprite[];
+  benches: Sprite[];
+  bins: Sprite[];
+  lamps: Sprite[];
+  crateStacks: Sprite[];
+  signs: Sprite[];
+  hydrants: Sprite[];
   tent: Sprite;
   crates: Sprite[];
   barrels: Sprite[];
@@ -2067,6 +2238,12 @@ export function buildArt(f: Factory): Art {
     fences: [makeFence(f, 0), makeFence(f, 1)],
     walls: [makeWall(f, 0), makeWall(f, 1)],
     wells: [makeWell(f)],
+    benches: [makeBench(f, 0), makeBench(f, 1)],
+    bins: [makeBin(f, 0), makeBin(f, 1)],
+    lamps: [makeLamp(f)],
+    crateStacks: [makeCrateStack(f, 0), makeCrateStack(f, 1)],
+    signs: [makeSign(f)],
+    hydrants: [makeHydrant(f)],
     tent: makeTent(f),
     crates: [makeCrate(f, 0), makeCrate(f, 1)],
     barrels: [makeBarrel(f, 0), makeBarrel(f, 1)],

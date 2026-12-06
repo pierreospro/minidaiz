@@ -457,7 +457,9 @@ function figureCanvas(f: Factory, kind: FigureKind, weapon: WeaponLook, dir: num
   ctx.scale(SUPER, SUPER);
   drawHumanoid(ctx, dir, frame, lookFor(kind), weapon);
   ctx.restore();
-  return { canvas, w: FIG_W, h: FIG_H };
+  // drawn at the supersampled resolution: figures are 2x the authoring size,
+  // which is what a 32 px world needs and keeps the art crisp.
+  return { canvas, w: FIG_W * 2, h: FIG_H * 2 };
 }
 
 export function figureSprite(f: Factory, kind: FigureKind, weapon: WeaponLook, dir: number, frame: number): Sprite {

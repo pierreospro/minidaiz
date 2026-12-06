@@ -127,7 +127,7 @@ const MOTTLE = [
   "rgba(255,238,196,0.03)",
   "rgba(255,238,196,0.05)",
 ] as const;
-export const ISO_K = 1.05; // isometric zoom: 1 world px -> ISO_K on screen
+export const ISO_K = 0.82; // isometric zoom: 1 world px -> ISO_K on screen
 const MOTTLE_STEP = 2;
 const MOTTLE_N = WORLD_TILES / MOTTLE_STEP;
 
@@ -319,6 +319,24 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         break;
       case "tent":
         blit(ctx, art.tent, ox - 16 * ART, oy - 23 * ART);
+        break;
+      case "bench":
+        blit(ctx, art.benches[v % art.benches.length], ox - 13 * ART, oy - 17 * ART);
+        break;
+      case "bin":
+        blit(ctx, art.bins[v % art.bins.length], ox - 7 * ART, oy - 20 * ART);
+        break;
+      case "lamp":
+        blit(ctx, art.lamps[0], ox - 6 * ART, oy - 46 * ART);
+        break;
+      case "crateStack":
+        blit(ctx, art.crateStacks[v % art.crateStacks.length], ox - 10 * ART, oy - 22 * ART);
+        break;
+      case "sign":
+        blit(ctx, art.signs[0], ox - 8 * ART, oy - 28 * ART);
+        break;
+      case "hydrant":
+        blit(ctx, art.hydrants[0], ox - 4.5 * ART, oy - 14 * ART);
         break;
       case "fire":
         drawFire(ctx, ox, oy, elapsed);
@@ -617,7 +635,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       blit(ctx, art.corpse, ox - 15 * ART, oy - 12 * ART);
       return;
     }
-    drawShadow(ctx, ox, oy, 5.5);
+    drawShadow(ctx, ox, oy, 10);
     const frames = z.kind === "bandit" ? art.bandit : z.kind === "runner" ? art.runner : art.zombie;
     const dir = frames[z.dir] as Sprite[];
     const frame = dir[Math.floor(z.anim) % dir.length] as Sprite;
@@ -626,28 +644,28 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
     if (z.flash > 0) {
       ctx.fillStyle = `rgba(255,240,228,${Math.min(0.65, z.flash * 4).toFixed(3)})`;
       ctx.beginPath();
-      ctx.ellipse(ox, oy - 12, 7, 9.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(ox, oy - 22, 12, 17, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
     if (z.hp < z.maxHp) {
-      const w = 13;
+      const w = 22;
       const x = ox - w / 2;
-      const y = oy - 37;
+      const y = oy - 70;
       ctx.fillStyle = "rgba(12,14,12,0.7)";
-      ctx.fillRect(x - 0.5, y - 0.5, w + 1, 3.4);
+      ctx.fillRect(x - 0.5, y - 0.5, w + 1, 5.4);
       ctx.fillStyle = z.kind === "walker" ? "#c04b3f" : "#d0584a";
-      ctx.fillRect(x, y, (w * Math.max(0, z.hp)) / z.maxHp, 2.4);
+      ctx.fillRect(x, y, (w * Math.max(0, z.hp)) / z.maxHp, 4.2);
     }
 
     if (z.state === "wind") {
       const k = 0.55 + Math.sin(elapsed * 22) * 0.3;
       ctx.fillStyle = `rgba(255,92,70,${k.toFixed(3)})`;
       ctx.beginPath();
-      ctx.moveTo(ox, oy - 44);
-      ctx.lineTo(ox + 3, oy - 39);
-      ctx.lineTo(ox, oy - 34);
-      ctx.lineTo(ox - 3, oy - 39);
+      ctx.moveTo(ox, oy - 80);
+      ctx.lineTo(ox + 5, oy - 71);
+      ctx.lineTo(ox, oy - 62);
+      ctx.lineTo(ox - 5, oy - 71);
       ctx.closePath();
       ctx.fill();
     }
@@ -726,6 +744,29 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         if (left !== t) blit(ctx, (art.edge[left] as Sprite[])[0], px, py);
         if (down !== t) blit(ctx, (art.edge[down] as Sprite[])[3], px, py);
         if (up !== t) blit(ctx, (art.edge[up] as Sprite[])[2], px, py);
+
+        // kerbs and lane paint: the difference between a road and a grey field
+        if (t === G.Road) {
+          const k = 2.6;
+          ctx.fillStyle = "rgba(206,201,186,0.85)";
+          if (right !== G.Road) ctx.fillRect(px + TILE - k, py, k, TILE);
+          if (left !== G.Road) ctx.fillRect(px, py, k, TILE);
+          if (up !== G.Road) ctx.fillRect(px, py, TILE, k);
+          if (down !== G.Road) ctx.fillRect(px, py + TILE - k, TILE, k);
+          ctx.fillStyle = "rgba(22,20,17,0.4)";
+          if (right !== G.Road) ctx.fillRect(px + TILE - k - 1, py, 1, TILE);
+          if (left !== G.Road) ctx.fillRect(px + k, py, 1, TILE);
+          if (up !== G.Road) ctx.fillRect(px, py + k, TILE, 1);
+          if (down !== G.Road) ctx.fillRect(px, py + TILE - k - 1, TILE, 1);
+          // worn centre dashes on straight runs
+          if (left === G.Road && right === G.Road && tx % 5 < 2) {
+            ctx.fillStyle = "rgba(214,196,132,0.5)";
+            ctx.fillRect(px + 3, py + TILE / 2 - 1.2, TILE - 6, 2.4);
+          } else if (up === G.Road && down === G.Road && ty % 5 < 2) {
+            ctx.fillStyle = "rgba(214,196,132,0.5)";
+            ctx.fillRect(px + TILE / 2 - 1.2, py + 3, 2.4, TILE - 6);
+          }
+        }
 
         if (t <= G.Scree && t !== G.Water && t !== G.Deep && t !== G.Road) {
           const info = BIOME_INFO[biomeAt(world, tx, ty)];
@@ -862,7 +903,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
         return;
       }
       const py = playerY - pzLift;
-      drawShadow(ctx, playerX, py - 1, 6);
+      drawShadow(ctx, playerX, py - 1, 10);
       const frameIdx = state.player.moving || state.player.attackT > 0 ? Math.floor(state.player.anim) % 4 : 0;
       const held = state.weapons[state.slot];
       const look = !held ? "none" : held.id === "pistol" || held.id === "smg" ? "pistol" : "long";
@@ -988,12 +1029,12 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       const vx = isoX(v.x, v.y);
       const vy = isoY(v.x, v.y);
       if (vx < -50 || vx > VW + 50 || vy < -60 || vy > VH + 60) continue;
-      drawShadow(ctx, vx, vy, 5.4);
+      drawShadow(ctx, vx, vy, 9.5);
       const frames = (art.playerArmed.none[v.dir] as Sprite[]) ?? art.player;
       const frame = frames[Math.floor(v.anim) % frames.length] as Sprite;
       if (frame) blit(ctx, frame, vx - frame.w / 2, vy - frame.h + 2);
       ctx.fillStyle = v.recruited ? "#f0c463" : "#6f9a72";
-      ctx.fillRect(vx - 6, vy - 15, 4.5, 2.2);
+      ctx.fillRect(vx - 9, vy - 26, 7, 3.4);
       if (v.recruited) {
         ctx.strokeStyle = "rgba(240,196,99,0.5)";
         ctx.lineWidth = 1;
@@ -1598,7 +1639,7 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
 
       // ---- door on the south face ----
       const doorU = Math.min(0.85, Math.max(0.15, (b.doorX - x0) / Math.max(1, x1 - x0)));
-      const dHalf = 0.045;
+      const dHalf = 0.062;
       const dv0 = 0.55;
       const d0 = southAt(doorU - dHalf, dv0);
       const d1 = southAt(doorU + dHalf, dv0);
@@ -1619,6 +1660,16 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       ctx.fill();
       poly([southAt(doorU - dHalf - 0.02, 0.995), southAt(doorU + dHalf + 0.02, 0.995), southAt(doorU + dHalf + 0.03, 1.02), southAt(doorU - dHalf - 0.03, 1.02)], "#8d8577");
       poly([southAt(doorU - dHalf - 0.025, dv0 - 0.045), southAt(doorU + dHalf + 0.025, dv0 - 0.045), southAt(doorU + dHalf + 0.02, dv0 - 0.01), southAt(doorU - dHalf - 0.02, dv0 - 0.01)], "rgba(30,22,14,0.55)");
+      // porch lamp: a warm bead of light over the door, always readable
+      const lampP = southAt(doorU, dv0 - 0.075);
+      ctx.fillStyle = "#2a2419";
+      ctx.beginPath();
+      ctx.arc(lampP[0], lampP[1], 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,222,150,0.85)";
+      ctx.beginPath();
+      ctx.arc(lampP[0], lampP[1], 1.5, 0, Math.PI * 2);
+      ctx.fill();
 
       // ---- roof: ridge along x, gable facing the camera ----
       const eave = 5;
