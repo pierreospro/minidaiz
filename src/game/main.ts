@@ -147,7 +147,8 @@ import {
 import { CONTAINER_NAME, ITEMS, itemName, type ItemKind, type LootStack } from "../sim/loot";
 import { PERKS, carryBonus, levelForXp, xpProgress } from "../sim/progression";
 import { CATEGORY_LABEL, isMeleeItem, isWearable, itemCategory, itemTier } from "../sim/loot";
-import { RECIPES, STATION_LABEL, blockReason, canCraft, craft, stationReady } from "../sim/craft";
+import { RECIPES, CRAFT_SKILL, STATION_LABEL, blockReason, canCraft, craft, stationReady } from "../sim/craft";
+import { profLevel } from "../sim/proficiency";
 import {
   EQUIP_SLOTS,
   SLOT_LABEL,
@@ -810,6 +811,11 @@ function start(ctx: CanvasRenderingContext2D): void {
         chip.textContent = STATION_LABEL[st];
         craftStationEl.appendChild(chip);
       }
+      // Tier 2 is gated by this number: show it so the gate is visible.
+      const skill = document.createElement("span");
+      skill.className = "st on";
+      skill.textContent = `Crafting ${profLevel(state, CRAFT_SKILL)}`;
+      craftStationEl.appendChild(skill);
     }
     for (const station of ["hand", "campfire", "bench"] as const) {
       const rows = RECIPES.filter((r) => r.station === station);
@@ -827,7 +833,9 @@ function start(ctx: CanvasRenderingContext2D): void {
         const left = document.createElement("span");
         const name = document.createElement("div");
         name.className = "cn";
-        name.textContent = r.label;
+        // Tier is part of the label: a tier-2 row that is locked must look
+        // different from a tier-1 row that is merely short of cloth.
+        name.textContent = r.tier > 1 ? `${r.label}  ·  II` : r.label;
         const need = document.createElement("div");
         need.className = "cr";
         need.textContent = r.need
@@ -841,11 +849,8 @@ function start(ctx: CanvasRenderingContext2D): void {
         row.append(left, why);
         row.addEventListener("click", () => {
           if (craft(state, r.id, world)) {
-            // Crafted attachments (scope, suppressor, extended mag) used to
-            // sit in the bag forever; fit them to the gun that can take them.
-            const [outId] = r.give;
-            if (isAttachmentItem(outId)) fitCarriedAttachment(state, outId);
-            else if (isWeaponItem(outId)) stowCarriedWeapon(state, outId);
+            // craft() already routes the result to the right place: a gun into
+            // a weapon slot, an attachment onto the gun in hand.
             refreshCraftList();
             refreshHud();
             save();

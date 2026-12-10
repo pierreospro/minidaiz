@@ -195,6 +195,8 @@ export interface GameState {
   reputation: number;
   questStage: number;
   proficiency: Record<string, number>;
+  /** How many times each recipe has been made; this is the craft tree's memory. */
+  crafted: Record<string, number>;
   banditSpawned: Record<number, boolean>;
   deathCause: string;
   equipment: Equipment;
@@ -317,6 +319,7 @@ export function createState(world: World): GameState {
     reputation: 0,
     questStage: 0,
     proficiency: {},
+    crafted: {},
     banditSpawned: {},
     deathCause: "",
     equipment: createEquipment(),

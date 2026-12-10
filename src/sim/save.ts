@@ -68,6 +68,8 @@ export interface SaveV11 {
   reputation?: number;
   recruited?: number[];
   proficiency?: Array<[string, number]>;
+  /** Recipes already made; the craft tree's knowledge. */
+  crafted?: Array<[string, number]>;
   banditSpawned: number[];
   looted: number[];
   discovered: number[];
@@ -162,6 +164,9 @@ export function serialize(s: GameState, w: World): string {
     proficiency: Object.keys(s.proficiency)
       .filter((k) => (s.proficiency[k] ?? 0) > 0)
       .map((k) => [k, Math.floor(s.proficiency[k] as number)] as [string, number]),
+    crafted: Object.keys(s.crafted)
+      .filter((k) => (s.crafted[k] ?? 0) > 0)
+      .map((k) => [k, Math.floor(s.crafted[k] as number)] as [string, number]),
     banditSpawned: Object.keys(s.banditSpawned)
       .filter((k) => s.banditSpawned[Number(k)])
       .map(Number),
@@ -550,6 +555,7 @@ export function parseSave(raw: string | null): SaveV11 | null {
     reputation: finite(d.reputation) ? Math.max(0, Math.floor(d.reputation)) : 0,
     recruited: Array.isArray(d.recruited) ? d.recruited.filter(finite).map((n) => Math.floor(n)) : [],
     proficiency: readProficiency(d.proficiency),
+    crafted: readProficiency(d.crafted),
     banditSpawned: Array.isArray(d.banditSpawned) ? d.banditSpawned.filter(finite).map((n) => Math.floor(n)) : [],
     looted: readIds(d.looted),
     discovered: readIds(d.discovered),
@@ -688,6 +694,8 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
   }
   s.proficiency = {};
   for (const [id, xp] of sv.proficiency ?? []) s.proficiency[id] = xp;
+  s.crafted = {};
+  for (const [id, n] of sv.crafted ?? []) s.crafted[id] = n;
   s.banditSpawned = {};
   for (const i of sv.banditSpawned) s.banditSpawned[i] = true;
   const safe = walkableNear(w, s.player.x, s.player.y);

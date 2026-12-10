@@ -2155,8 +2155,8 @@ describe("crafting stations", () => {
     const w = generateWorld(2024);
     const s = createState(w);
     s.inventory.scrap = 8;
-    s.inventory.electricalParts = 3;
-    s.inventory.ductTape = 2;
+    s.inventory.wood = 4;
+    s.inventory.knife = 0;
     s.structures.push({
       id: 901,
       kind: "bench",
@@ -2171,11 +2171,11 @@ describe("crafting stations", () => {
       support: 1,
       noSupportT: 0,
     });
-    expect(blockReason(s, w, "scope")).toMatch(/knife/i);
+    expect(blockReason(s, w, "hatchet")).toMatch(/knife/i);
     s.inventory.knife = 1;
-    expect(blockReason(s, w, "scope")).toBe("");
-    expect(craft(s, "scope", w)).toBe(true);
-    expect(s.inventory.scope).toBe(1);
+    expect(blockReason(s, w, "hatchet")).toBe("");
+    expect(craft(s, "hatchet", w)).toBe(true);
+    expect(s.inventory.hatchet).toBe(1);
     expect(s.inventory.knife).toBe(1);
   });
 

@@ -1,5 +1,7 @@
 import { itemName } from "./loot";
 import { gainXp } from "./progression";
+import { gainProficiency, profLevel } from "./proficiency";
+import { fitCarriedAttachment, stowCarriedWeapon } from "./sim";
 import { nearestStructureKind } from "./base";
 import { fireNear } from "./survival";
 import type { GameState } from "./sim";
@@ -19,11 +21,38 @@ const STATION_NEED: Record<Station, string> = {
   bench: "a workbench",
 };
 
+/**
+ * The skill that gates the second tier of the tree.
+ *
+ * Crafting is tracked in the same `proficiency` map as the weapons, so a
+ * player who spends a day making bandages and rope is measurably better at it:
+ * the map already saves, already shows a level, and already has thresholds in
+ * one place (`PROF_XP`).
+ */
+export const CRAFT_SKILL = "crafting";
+
+/** Proficiency gained per craft; a recipe's own xp value is a good proxy. */
+export function craftProfGain(xp: number): number {
+  return Math.max(2, Math.round(xp));
+}
+
+export type RecipeTier = 1 | 2;
+
 export interface Recipe {
   id: string;
   label: string;
   desc: string;
   station: Station;
+  /** 1 = known from the start, 2 = learned by making the prerequisites. */
+  tier: RecipeTier;
+  /**
+   * Recipes that must have been crafted at least once. This is what makes the
+   * tree a *tree*: the tier-1 item teaches the tier-2 one, and the knowledge
+   * survives a reload because `state.crafted` is saved.
+   */
+  needs?: string[];
+  /** Crafting proficiency level required (0 = none). */
+  profLevel?: number;
   need: Array<[string, number]>;
   /** Items that must be carried but are not used up. */
   tools?: string[];
@@ -37,6 +66,7 @@ export const RECIPES: Recipe[] = [
     label: "Bandage",
     desc: "Torn cloth, wrapped tight.",
     station: "hand",
+    tier: 1,
     need: [["cloth", 2]],
     give: ["bandage", 1],
     xp: 4,
@@ -46,6 +76,7 @@ export const RECIPES: Recipe[] = [
     label: "Splint",
     desc: "Sticks and cloth to brace a limb.",
     station: "hand",
+    tier: 1,
     need: [
       ["wood", 3],
       ["cloth", 1],
@@ -58,6 +89,7 @@ export const RECIPES: Recipe[] = [
     label: "Rope",
     desc: "Braided cloth.",
     station: "hand",
+    tier: 1,
     need: [["cloth", 4]],
     give: ["rope", 1],
     xp: 5,
@@ -67,6 +99,7 @@ export const RECIPES: Recipe[] = [
     label: "Cooked Meat",
     desc: "Raw meat over the flames.",
     station: "campfire",
+    tier: 1,
     need: [["rawMeat", 1]],
     give: ["cookedMeat", 1],
     xp: 5,
@@ -76,6 +109,7 @@ export const RECIPES: Recipe[] = [
     label: "Dried Meat",
     desc: "Smoked and salted. The dog wants it.",
     station: "campfire",
+    tier: 1,
     need: [
       ["rawMeat", 1],
       ["cloth", 1],
@@ -88,6 +122,7 @@ export const RECIPES: Recipe[] = [
     label: "9mm Rounds x12",
     desc: "Cases pressed back into shape and reloaded.",
     station: "bench",
+    tier: 1,
     need: [
       ["scrap", 2],
       ["fuel", 1],
@@ -98,8 +133,10 @@ export const RECIPES: Recipe[] = [
   {
     id: "rifleAmmo",
     label: "5.56 Rounds x8",
-    desc: "Rifle brass, quietly reworked.",
+    desc: "Rifle brass, quietly reworked. Learn the 9mm press first.",
     station: "bench",
+    tier: 2,
+    needs: ["pistolAmmo"],
     need: [
       ["scrap", 3],
       ["fuel", 1],
@@ -112,6 +149,7 @@ export const RECIPES: Recipe[] = [
     label: "Shotgun Shells x6",
     desc: "Buck packed into fresh hulls.",
     station: "bench",
+    tier: 1,
     need: [
       ["scrap", 2],
       ["ductTape", 1],
@@ -120,22 +158,11 @@ export const RECIPES: Recipe[] = [
     xp: 9,
   },
   {
-    id: "medkit",
-    label: "Medkit",
-    desc: "Bandages, tape and a clean wrap.",
-    station: "bench",
-    need: [
-      ["bandage", 3],
-      ["cloth", 1],
-    ],
-    give: ["medkit", 1],
-    xp: 12,
-  },
-  {
     id: "ductTape",
     label: "Duct Tape",
     desc: "Rope and cloth pressed into a sticky roll.",
     station: "bench",
+    tier: 1,
     need: [
       ["rope", 1],
       ["cloth", 2],
@@ -148,6 +175,7 @@ export const RECIPES: Recipe[] = [
     label: "Hatchet",
     desc: "Scrap head on a hardwood handle. Needs a knife.",
     station: "bench",
+    tier: 1,
     need: [
       ["wood", 2],
       ["scrap", 2],
@@ -157,10 +185,26 @@ export const RECIPES: Recipe[] = [
     xp: 14,
   },
   {
+    id: "medkit",
+    label: "Medkit",
+    desc: "Bandages and tape in a clean wrap. Learn both first.",
+    station: "bench",
+    tier: 2,
+    needs: ["bandage", "ductTape"],
+    need: [
+      ["bandage", 3],
+      ["cloth", 1],
+    ],
+    give: ["medkit", 1],
+    xp: 12,
+  },
+  {
     id: "suppressor",
     label: "Suppressor",
-    desc: "Baffles from electrical parts. Needs a knife.",
+    desc: "Baffles from electrical parts. Learn the hatchet first.",
     station: "bench",
+    tier: 2,
+    needs: ["hatchet"],
     need: [
       ["scrap", 2],
       ["electricalParts", 1],
@@ -172,8 +216,11 @@ export const RECIPES: Recipe[] = [
   {
     id: "scope",
     label: "Scope",
-    desc: "Lens and mount off a busted pair of binoculars. Needs a knife.",
+    desc: "Lens and mount off a busted pair of binoculars.",
     station: "bench",
+    tier: 2,
+    needs: ["suppressor"],
+    profLevel: 1,
     need: [
       ["scrap", 3],
       ["electricalParts", 1],
@@ -182,6 +229,23 @@ export const RECIPES: Recipe[] = [
     tools: ["knife"],
     give: ["scope", 1],
     xp: 18,
+  },
+  {
+    id: "hikingPack",
+    label: "Hiking Pack",
+    desc: "Canvas, straps and a frame. Learn the tape first.",
+    station: "bench",
+    tier: 2,
+    needs: ["ductTape"],
+    profLevel: 1,
+    need: [
+      ["cloth", 6],
+      ["rope", 2],
+      ["ductTape", 1],
+    ],
+    tools: ["sewingKit"],
+    give: ["hikingPack", 1],
+    xp: 20,
   },
 ];
 
@@ -206,11 +270,29 @@ export function stationReady(s: GameState, w: World, station: Station): boolean 
   return nearestStructureKind(s, "bench", 64) !== null;
 }
 
-/** Empty string when the recipe can be made right now, otherwise the reason. */
+/** Recipes this player has already made at least once. */
+export function knows(s: GameState, id: string): boolean {
+  return (s.crafted[id] ?? 0) > 0;
+}
+
+/**
+ * Empty string when the recipe can be made right now, otherwise the reason.
+ *
+ * Order is deliberate: station first (you cannot even try without a bench),
+ * then knowledge, then skill, then the tool, then the materials. The player
+ * reads the first thing that blocks them and fixes exactly that.
+ */
 export function blockReason(s: GameState, w: World, id: string): string {
   const r = recipeById(id);
   if (!r) return "Unknown recipe";
   if (!stationReady(s, w, r.station)) return `Needs ${STATION_NEED[r.station]}`;
+  for (const needId of r.needs ?? []) {
+    if (!knows(s, needId)) return `Learn ${recipeById(needId)?.label ?? needId} first`;
+  }
+  const need = r.profLevel ?? 0;
+  if (need > 0 && profLevel(s, CRAFT_SKILL) < need) {
+    return `Crafting ${need} needed (you are ${profLevel(s, CRAFT_SKILL)})`;
+  }
   for (const tool of r.tools ?? []) {
     if ((s.inventory[tool] ?? 0) <= 0) return `Needs a ${itemName(tool).toLowerCase()}`;
   }
@@ -227,6 +309,7 @@ export function canCraft(s: GameState, id: string, w?: World): boolean {
     const r = recipeById(id);
     if (!r) return false;
     if (r.station !== "hand") return false;
+    if ((r.needs ?? []).some((n) => !knows(s, n))) return false;
     return (
       r.need.every(([item, n]) => (s.inventory[item] ?? 0) >= n) &&
       (r.tools ?? []).every((t) => (s.inventory[t] ?? 0) > 0)
@@ -235,6 +318,17 @@ export function canCraft(s: GameState, id: string, w?: World): boolean {
   return blockReason(s, w, id) === "";
 }
 
+/**
+ * Make one recipe.
+ *
+ * Side effects, all of them deliberate:
+ * - materials are paid exactly once, only on success;
+ * - the recipe is remembered in `crafted` (this is the tier-1 -> tier-2 link);
+ * - crafting grants proficiency, so the skill gate is reachable by playing;
+ * - a weapon goes straight into a weapon slot and an attachment is fitted to
+ *   the gun in hand. Leaving them in the bag is how a crafted scope used to be
+ *   dead weight forever (see `fitCarriedAttachment`).
+ */
 export function craft(s: GameState, id: string, w?: World): boolean {
   const r = recipeById(id);
   if (!r || !canCraft(s, id, w)) return false;
@@ -245,7 +339,16 @@ export function craft(s: GameState, id: string, w?: World): boolean {
   }
   const [out, outN] = r.give;
   s.inventory[out] = (s.inventory[out] ?? 0) + outN;
+  s.crafted[id] = (s.crafted[id] ?? 0) + 1;
   gainXp(s, r.xp);
+  gainProficiency(s, CRAFT_SKILL, craftProfGain(r.xp));
   s.notices.push(`Crafted ${outN}x ${itemName(out)}`);
+  stowCarriedWeapon(s, out);
+  fitCarriedAttachment(s, out);
   return true;
+}
+
+/** Recipes the player can see: everything tier 1, plus tier 2 once its gate opens. */
+export function visibleRecipes(s: GameState): Recipe[] {
+  return RECIPES.filter((r) => r.tier === 1 || (r.needs ?? []).some((n) => knows(s, n)));
 }
