@@ -1454,11 +1454,11 @@ describe("campervan", () => {
     s.camper.inside = true;
     const x0 = s.camper.x;
     const right: InputState = { ...emptyInput(), right: true };
-    for (let i = 0; i < 600; i++) stepCamper(s, right);
+    for (let i = 0; i < 600; i++) stepCamper(s, w, right);
     expect(s.camper.x).toBeGreaterThan(x0);
     expect(s.camper.x).toBeLessThanOrEqual(CAMPER.maxX);
     const up: InputState = { ...emptyInput(), up: true };
-    for (let i = 0; i < 600; i++) stepCamper(s, up);
+    for (let i = 0; i < 600; i++) stepCamper(s, w, up);
     expect(s.camper.y).toBeGreaterThanOrEqual(CAMPER.minY);
     expect(s.camper.y).toBeLessThanOrEqual(CAMPER.maxY);
   });

@@ -28,6 +28,7 @@ import {
   BLOOD_MAX,
 } from "./survival";
 import { capacityOf, carriedSize, createEquipment, itemSize, type Equipment } from "./equipment";
+import { SHELTER_VITALS_SCALE } from "./shelter";
 import { carryBonus, gainXp, levelForXp, syncProgression } from "./progression";
 import { itemTier } from "./loot";
 import { createShops, type Shop } from "./shops";
@@ -99,9 +100,19 @@ export const CAMPER = {
   },
 } as const;
 
-export function stepCamper(s: GameState, inp: InputState): void {
+export function stepCamper(s: GameState, w: World, inp: InputState): void {
   const c = s.camper;
   if (!c.inside) return;
+  // Time does not stop because you stepped into the van. The clock runs at the
+  // normal rate (a night spent inside still costs a night), the tick counter
+  // advances so stamina recovery and other tick-driven rules keep working, and
+  // the body keeps living at half rate because you are sitting still.
+  //
+  // The world outside is intentionally not simulated here: no zombies, no
+  // traffic, no combat. That is the old design and it is what makes the camper
+  // safe; only the *clock* was frozen before, which is what made it abusable.
+  s.ticks += 1;
+  advanceClock(s, SIM_DT);
   let dx = inp.moveX ?? (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   let dy = inp.moveY ?? (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
   let mag = Math.hypot(dx, dy);
@@ -123,6 +134,9 @@ export function stepCamper(s: GameState, inp: InputState): void {
     c.x = Math.min(CAMPER.maxX, Math.max(CAMPER.minX, c.x + dx * speed * SIM_DT));
     c.y = Math.min(CAMPER.maxY, Math.max(CAMPER.minY, c.y + dy * speed * SIM_DT));
   }
+  // Hunger, thirst, warmth and bleeding: half speed, floor guaranteed by the
+  // shelter profile so a night in the van is survivable without a stove.
+  updateVitals(s, w, SIM_DT * SHELTER_VITALS_SCALE);
 }
 
 export interface Tracer {
@@ -315,17 +329,29 @@ export function createState(world: World): GameState {
 const WALK = 50 * U;
 const SPRINT = 82 * U;
 
+/**
+ * Advance the in-game clock by `dt` seconds of real time.
+ *
+ * Extracted from `step` so the camper interior can run the same clock without
+ * running the world: the rule "a minute of the day is a minute, wherever you
+ * stand" must hold in one place only, otherwise the two scenes drift apart.
+ * Returns true when the day rolled over, so callers can react (XP, notices).
+ */
+export function advanceClock(s: GameState, dt: number): boolean {
+  s.clock += dt * GAME_MIN_PER_SEC;
+  if (s.clock < 24 * 60) return false;
+  s.clock -= 24 * 60;
+  s.day += 1;
+  gainXp(s, 40);
+  s.notices.push(`You survived day ${s.day - 1}`);
+  return true;
+}
+
 export function step(s: GameState, w: World, inp: InputState): void {
   if (s.dead) return;
   s.ticks += 1;
 
-  s.clock += SIM_DT * GAME_MIN_PER_SEC;
-  if (s.clock >= 24 * 60) {
-    s.clock -= 24 * 60;
-    s.day += 1;
-    gainXp(s, 40);
-    s.notices.push(`You survived day ${s.day - 1}`);
-  }
+  advanceClock(s, SIM_DT);
 
   let dx = inp.moveX ?? (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   let dy = inp.moveY ?? (inp.down ? 1 : 0) - (inp.up ? 1 : 0);

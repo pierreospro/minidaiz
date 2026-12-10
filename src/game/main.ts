@@ -2633,7 +2633,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     const menuOpen = buildOpen || craftOpen || tradeOpen || inventoryOpen || moreOpen || lootOpen || helpOpen || mapOpen;
     if (menuOpen) acc = 0;
     while (acc >= SIM_DT && steps < 8 && !state.dead && !menuOpen) {
-      if (state.camper.inside) stepCamper(state, inp);
+      if (state.camper.inside) stepCamper(state, world, inp);
       else step(state, world, inp);
       acc -= SIM_DT;
       steps++;

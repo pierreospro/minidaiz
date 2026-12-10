@@ -1,6 +1,7 @@
 import { itemName, ITEMS } from "./loot";
 import { warmthOf } from "./equipment";
 import { drainMul, gainXp, levelForXp, staminaRegenMul } from "./progression";
+import { shelterAt, shelteredWarmth } from "./shelter";
 import type { World } from "./world";
 import type { GameState } from "./sim";
 
@@ -237,10 +238,15 @@ export function updateVitals(s: GameState, w: World, dt: number): void {
   v.food = Math.max(0, v.food - 4.2 * hours * ration * foodMul);
   v.water = Math.max(0, v.water - 6.4 * hours * ration * waterMul);
 
+  const shelter = shelterAt(s, w);
   const warming = fireNear(s, w) ? 34 : 0;
   const insulation = warmthOf(s.equipment);
-  const drain = ((1.4 + night * 5.2 + (weather === "rain" ? 4.5 : 0)) * coldMul * (1 - insulation * 0.8)) - warming;
-  v.warmth = Math.max(0, Math.min(WARMTH_MAX, v.warmth - drain * hours));
+  // Wind, rain and night are what the roof keeps out, so the raw loss is
+  // computed as if standing in the open and then scaled by the shelter's
+  // exposure. A fire is added *after* the scaling: a roof does not heat you,
+  // it only stops the loss, which is why a cold camper still needs its stove.
+  const drain = (1.4 + night * 5.2 + (weather === "rain" ? 4.5 : 0)) * coldMul * (1 - insulation * 0.8) - warming;
+  v.warmth = shelteredWarmth(shelter, v.warmth, drain, hours);
 
   const sprinting = s.player.speed > 60;
   if (sprinting) {
