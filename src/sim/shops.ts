@@ -56,6 +56,18 @@ export const SHOP_DEFS: Record<ShopKind, ShopDef> = {
       G("energyBar", 6, 2),
       G("chocolate", 5, 1),
       G("dogFood", 6, 2),
+      // Everyday shelf clutter that used to exist only as loot: a survivor
+      // wants a light, a way into a can and something sweet. Small stacks,
+      // so the counter still feels like a shop and not a warehouse.
+      G("cereal", 6, 2),
+      G("cannedPeaches", 8, 3),
+      G("juice", 8, 3),
+      G("energyDrink", 6, 2),
+      G("proteinBar", 4, 2),
+      G("jerky", 4, 1),
+      G("matches", 10, 4),
+      G("lighter", 6, 2),
+      G("canOpener", 4, 2),
     ],
   },
   farm: {
@@ -101,6 +113,7 @@ export const SHOP_DEFS: Record<ShopKind, ShopDef> = {
       G("vitamins", 6, 2),
       G("splint", 4, 1),
       G("tourniquet", 4, 1),
+      G("bloodBag", 2, 1),
     ],
   },
   hardware: {
@@ -117,6 +130,12 @@ export const SHOP_DEFS: Record<ShopKind, ShopDef> = {
       G("fuel", 8, 3),
       G("hatchet", 2, 1),
       G("knife", 3, 1),
+      G("matches", 8, 4),
+      G("sandbag", 12, 6),
+      G("electricalParts", 8, 2),
+      G("sparkPlug", 6, 2),
+      G("carBattery", 3, 1),
+      G("tire", 4, 1),
     ],
   },
   guns: {
@@ -129,9 +148,13 @@ export const SHOP_DEFS: Record<ShopKind, ShopDef> = {
       G("rifleAmmo", 40, 15),
       G("shells", 30, 12),
       G("knife", 3, 1),
-      G("pipePistol", 2, 1),
+      G("pistol", 2, 1),
       G("shotgun", 1, 1),
-      G("huntingRifle", 1, 1),
+      G("rifle", 1, 1),
+      // Melee on the rack: not everyone can afford a gun on day one.
+      G("bat", 3, 1),
+      G("crowbar", 3, 1),
+      G("machete", 2, 1),
     ],
   },
   clinic: {
@@ -146,6 +169,7 @@ export const SHOP_DEFS: Record<ShopKind, ShopDef> = {
       G("morphine", 3, 1),
       G("adrenaline", 2, 1),
       G("antibiotics", 5, 2),
+      G("bloodBag", 3, 1),
     ],
   },
 };

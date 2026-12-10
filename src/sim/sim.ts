@@ -7,6 +7,7 @@ import { itemName, type LootStack } from "./loot";
 import { PLAYER_MAX_HP, updateCombat, type Particle, type Zombie } from "./combat";
 import {
   WEAPON_ITEM,
+  WEAPONS,
   attachItem,
   bestAttachmentTarget,
   carryWeapon,
@@ -622,6 +623,52 @@ export function pickupDrop(s: GameState, id: number): boolean {
   if (take >= d.n) s.drops.splice(idx, 1);
   else d.n -= take;
   pickupStack(s, d.item, take);
+  return true;
+}
+
+/**
+ * Move one weapon the bag already holds into a weapon slot.
+ *
+ * Buying or crafting a gun used to leave it as an inert inventory row: the
+ * only path into a slot was pickupStack(), which runs when loot is acquired.
+ * The player paid for a rifle and could never fire it. Returns false (and
+ * keeps the item in the bag) when all three slots are taken.
+ */
+export function stowCarriedWeapon(s: GameState, id: string): boolean {
+  if (!isWeaponItem(id)) return false;
+  const have = Math.floor(s.inventory[id] ?? 0);
+  if (have <= 0) return false;
+  if (have === 1) delete s.inventory[id];
+  else s.inventory[id] = have - 1;
+  const weapon = createWeapon(WEAPON_ITEM[id]!);
+  if (!carryWeapon(s, weapon, true)) {
+    addItem(s, id, 1);
+    s.notices.push("No free weapon slot - it stays in your bag");
+    return false;
+  }
+  s.notices.push(`${WEAPONS[weapon.id].name} is yours - press 1-3 to switch`);
+  return true;
+}
+
+/**
+ * Fit one attachment the bag already holds onto a carried gun.
+ *
+ * Same hole as stowCarriedWeapon: a crafted scope stayed a bag row forever
+ * because nothing called attachItem outside the loot path. Returns false and
+ * leaves the part in the bag when no gun can take it.
+ */
+export function fitCarriedAttachment(s: GameState, id: string): boolean {
+  if (!isAttachmentItem(id)) return false;
+  const have = Math.floor(s.inventory[id] ?? 0);
+  if (have <= 0) return false;
+  const target = bestAttachmentTarget(s, id);
+  if (!target) {
+    s.notices.push(`No gun can take the ${itemName(id)} yet`);
+    return false;
+  }
+  if (have === 1) delete s.inventory[id];
+  else s.inventory[id] = have - 1;
+  attachItem(s, id, target);
   return true;
 }
 

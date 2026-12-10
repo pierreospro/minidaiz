@@ -153,12 +153,14 @@ export function activeWeapon(s: GameState): WeaponInstance | null {
   return s.weapons[s.slot] ?? null;
 }
 
-export function carryWeapon(s: GameState, w: WeaponInstance): boolean {
+export function carryWeapon(s: GameState, w: WeaponInstance, quiet = false): boolean {
   for (let i = 0; i < s.weapons.length; i++) {
     if (!s.weapons[i]) {
       s.weapons[i] = w;
       if (s.slot < 0 || !s.weapons[s.slot]) s.slot = i;
-      s.notices.push(`Picked up ${WEAPONS[w.id].name}`);
+      // A purchase or a craft is not a pickup; callers that already explain
+      // themselves pass quiet = true to avoid a second, wrong message.
+      if (!quiet) s.notices.push(`Picked up ${WEAPONS[w.id].name}`);
       return true;
     }
   }

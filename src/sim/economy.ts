@@ -106,9 +106,28 @@ const PRICE_OVERRIDE: Record<string, number> = {
   berries: 2,
   knife: 26,
   hatchet: 34,
-  pipePistol: 90,
-  huntingRifle: 340,
+  rifle: 340,
   shotgun: 280,
+  // Shelf clutter added to the shop catalogues, priced by hand so it reads as
+  // a shopkeeper's judgement rather than "category x tier".
+  cereal: 4,
+  cannedPeaches: 3,
+  juice: 2,
+  energyDrink: 4,
+  proteinBar: 5,
+  jerky: 5,
+  matches: 2,
+  lighter: 3,
+  canOpener: 3,
+  sandbag: 2,
+  electricalParts: 12,
+  sparkPlug: 8,
+  carBattery: 60,
+  tire: 45,
+  bloodBag: 55,
+  bat: 30,
+  crowbar: 32,
+  machete: 55,
 };
 
 /** What a trader asks for one unit, in gold. */

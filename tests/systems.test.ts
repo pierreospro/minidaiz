@@ -18,6 +18,7 @@ import {
   seasonOf,
   sellPriceOf,
 } from "../src/sim/economy";
+import { ITEMS } from "../src/sim/loot";
 import {
   SHOP_DEFS,
   buyGood,
@@ -45,7 +46,7 @@ import {
   stayWith,
 } from "../src/sim/housing";
 import { blockedAt, generateWorld, WORLD_PX } from "../src/sim/world";
-import { createState } from "../src/sim/sim";
+import { createState, fitCarriedAttachment, stowCarriedWeapon } from "../src/sim/sim";
 import {
   VEHICLE_ARMOR_MAX,
   enterVehicle,
@@ -56,6 +57,7 @@ import {
   upgradeVehicle,
 } from "../src/sim/vehicles";
 import { drawVehicleArt } from "../src/render/vehicles";
+import { WEAPONS, createWeapon } from "../src/sim/weapons";
 
 void _unused;
 
@@ -121,9 +123,12 @@ describe("calendar and prices stay defined", () => {
 
   it("keeps prices positive for known and unknown items", () => {
     expect(priceOf("pistolAmmo")).toBe(1);
-    expect(priceOf("huntingRifle")).toBe(340);
+    expect(priceOf("rifle")).toBe(340);
     expect(priceOf("notAnItem")).toBe(1);
-    expect(sellPriceOf("huntingRifle")).toBe(170);
+    // A phantom id (no ITEMS entry) reads as 1 gold, which is exactly the
+    // cheap tell that caught `huntingRifle` in the gun-shop catalogue.
+    expect(priceOf("huntingRifle")).toBe(1);
+    expect(sellPriceOf("rifle")).toBe(170);
     expect(sellPriceOf("bandage")).toBe(2);
     expect(hash01(3, 7)).toBeCloseTo(hash01(3, 7), 10);
     expect(hash01(3, 7)).not.toBe(hash01(4, 7));
@@ -618,5 +623,139 @@ describe("vehicle artwork paints something", () => {
     let lit = 0;
     for (let i = 0; i < px.length; i += 4) if ((px[i] ?? 0) + (px[i + 1] ?? 0) + (px[i + 2] ?? 0) > 30) lit++;
     expect(lit).toBeGreaterThan(500);
+  });
+});
+/* ------------------------------------------------------- shop catalogues */
+
+describe("shop catalogues only list things that exist", () => {
+  // A typo in SHOP_DEFS would still build a shelf (stock under an unknown id),
+  // and the player would buy an item the bag knows nothing about. Guard the
+  // catalogue against the item table itself.
+  it("every good on every shelf is a real item", () => {
+    for (const def of Object.values(SHOP_DEFS)) {
+      expect(def.goods.length, def.kind).toBeGreaterThanOrEqual(3);
+      for (const good of def.goods) {
+        expect(ITEMS[good.id], `${def.kind} sells unknown ${good.id}`).toBeTruthy();
+        expect(good.cap).toBeGreaterThanOrEqual(good.perDay);
+        expect(good.perDay).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("prices every good above one coin, and buys it back for at least one", () => {
+    for (const def of Object.values(SHOP_DEFS)) {
+      for (const good of def.goods) {
+        expect(priceOf(good.id), good.id).toBeGreaterThanOrEqual(1);
+        expect(sellPriceOf(good.id), good.id).toBeGreaterThanOrEqual(1);
+        expect(sellPriceOf(good.id)).toBeLessThanOrEqual(priceOf(good.id));
+      }
+    }
+  });
+
+  it("fills the new general-store clutter on the first visit", () => {
+    const shop = createShops(world).find((s) => s.kind === "general")!;
+    syncShop(shop, 1);
+    for (const id of ["matches", "lighter", "cereal", "canOpener", "jerky"]) {
+      const row = shopRows(shop, 1).find((r) => r.id === id);
+      expect(row, id).toBeTruthy();
+      expect(row!.stock, id).toBeGreaterThan(0);
+      expect(row!.stock).toBeLessThanOrEqual(row!.capped);
+    }
+  });
+
+  it("sells a melee weapon on the gun-shop rack", () => {
+    // Not every town rolls a gun shop: walk a few seeds until one does.
+    let shop = createShops(world).find((s) => s.kind === "guns");
+    for (const seed of [11, 12, 13, 14, 15, 16, 17, 18]) {
+      if (shop) break;
+      shop = createShops(generateWorld(seed)).find((s) => s.kind === "guns");
+    }
+    expect(shop, "no seed produced a gun shop").toBeTruthy();
+    syncShop(shop!, 1);
+    const rows = shopRows(shop!, 1).filter((r) => ["bat", "crowbar", "machete"].includes(r.id));
+    expect(rows.length).toBe(3);
+    expect(rows.every((r) => r.stock > 0 && r.price > 0)).toBe(true);
+  });
+});
+
+/* ------------------------------------------- bought / crafted gear lands */
+
+describe("bought or crafted gear reaches a slot", () => {
+  it("moves a gun carried in the bag into a weapon slot", () => {
+    // Regression: a gun bought at the counter stayed an inert inventory row
+    // because only the loot path called carryWeapon().
+    const s = createState(world);
+    s.inventory = { pistol: 1 };
+    s.weapons = [null, null, null];
+    s.slot = 0;
+    expect(stowCarriedWeapon(s, "pistol")).toBe(true);
+    expect(s.inventory.pistol).toBeUndefined();
+    expect(s.weapons[0]?.id).toBe("pistol");
+    expect(s.slot).toBe(0);
+    expect(s.weapons[0]?.mag).toBe(WEAPONS.pistol.mag);
+  });
+
+  it("keeps the gun in the bag when every slot is taken", () => {
+    const s = createState(world);
+    s.inventory = { shotgun: 2 };
+    s.weapons = [createWeapon("pistol"), createWeapon("pistol"), createWeapon("pistol")];
+    expect(stowCarriedWeapon(s, "shotgun")).toBe(false);
+    expect(s.inventory.shotgun).toBe(2);
+    expect(s.notices.some((n) => n.includes("stays in your bag"))).toBe(true);
+    // One call must consume at most one gun even on failure.
+    expect(s.weapons.every((w) => w?.id === "pistol")).toBe(true);
+  });
+
+  it("fits a crafted suppressor onto the carried pistol", () => {
+    // Regression: crafting a suppressor consumed the parts and left the part
+    // in the bag; attachItem() was unreachable from the craft panel.
+    const s = createState(world);
+    s.weapons = [createWeapon("pistol"), null, null];
+    s.inventory = { suppressor: 1 };
+    expect(fitCarriedAttachment(s, "suppressor")).toBe(true);
+    expect(s.inventory.suppressor).toBeUndefined();
+    expect(s.weapons[0]?.attachments).toContain("suppressor");
+  });
+
+  it("leaves an attachment in the bag when no gun can take it", () => {
+    const s = createState(world);
+    s.weapons = [null, null, null];
+    s.inventory = { scope: 1 };
+    expect(fitCarriedAttachment(s, "scope")).toBe(false);
+    expect(s.inventory.scope).toBe(1);
+    expect(s.notices.some((n) => n.includes("No gun can take"))).toBe(true);
+  });
+
+  it("ignores ids that are not weapons or attachments", () => {
+    const s = createState(world);
+    s.inventory = { cloth: 1 };
+    expect(stowCarriedWeapon(s, "cloth")).toBe(false);
+    expect(fitCarriedAttachment(s, "cloth")).toBe(false);
+    expect(s.inventory.cloth).toBe(1);
+  });
+
+  it("sells a real pistol over the gun-shop counter, and it can be fired", () => {
+    // The catalogue used to list `pipePistol`, an id with no item definition:
+    // the buyer paid gold for a phantom. Buying the real pistol must put a
+    // working gun in a slot.
+    let shop = createShops(world).find((s) => s.kind === "guns");
+    for (const seed of [11, 12, 13, 14, 15, 16, 17, 18]) {
+      if (shop) break;
+      shop = createShops(generateWorld(seed)).find((s) => s.kind === "guns");
+    }
+    expect(shop).toBeTruthy();
+    syncShop(shop!, 1);
+    const s = createState(world);
+    s.weapons = [null, null, null];
+    s.inventory = {};
+    addGold(s.inventory, 400);
+    const before = goldTotal(s.inventory);
+    const r = buyGood(shop!, s.inventory, "pistol", 1, 1);
+    expect(r.ok).toBe(true);
+    expect(goldTotal(s.inventory)).toBeLessThan(before);
+    expect(stowCarriedWeapon(s, "pistol")).toBe(true);
+    expect(s.weapons[0]?.id).toBe("pistol");
+    expect(ITEMS.pipePistol).toBeUndefined(); // the phantom id is gone
+    expect(Object.values(SHOP_DEFS).some((d) => d.goods.some((g) => g.id === "pipePistol"))).toBe(false);
   });
 });

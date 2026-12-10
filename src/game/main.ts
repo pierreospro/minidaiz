@@ -22,6 +22,8 @@ import {
   dropItem,
   dropWeapon,
   pickupDrop,
+  fitCarriedAttachment,
+  stowCarriedWeapon,
   CAMPER,
   SIM_DT,
   step,
@@ -131,6 +133,8 @@ import {
   WEAPONS,
   activeWeapon,
   ammoFor,
+  isAttachmentItem,
+  isWeaponItem,
   magCapacity,
   repairWeapon,
   startReload,
@@ -602,6 +606,12 @@ function start(ctx: CanvasRenderingContext2D): void {
         b.append(left, price);
         b.addEventListener("click", () => {
           const r = buyGood(shop, state.inventory, row.id, 1, state.day, affordable(state, row.id, 1));
+          // A gun or a scope bought over the counter belongs in a slot, not in
+          // the bag: buyGood() only moves item counts, so hand it over here.
+          if (r.ok) {
+            if (isWeaponItem(row.id)) stowCarriedWeapon(state, row.id);
+            else if (isAttachmentItem(row.id)) fitCarriedAttachment(state, row.id);
+          }
           showToast(r.msg);
           refreshTradeList();
           refreshHud();
@@ -828,6 +838,11 @@ function start(ctx: CanvasRenderingContext2D): void {
         row.append(left, why);
         row.addEventListener("click", () => {
           if (craft(state, r.id, world)) {
+            // Crafted attachments (scope, suppressor, extended mag) used to
+            // sit in the bag forever; fit them to the gun that can take them.
+            const [outId] = r.give;
+            if (isAttachmentItem(outId)) fitCarriedAttachment(state, outId);
+            else if (isWeaponItem(outId)) stowCarriedWeapon(state, outId);
             refreshCraftList();
             refreshHud();
             save();
@@ -1833,7 +1848,7 @@ function start(ctx: CanvasRenderingContext2D): void {
     | { kind: "drop"; id: number; label: string; verb: string }
     | { kind: "body"; id: number; label: string; verb: string }
     | { kind: "container"; idx: number; label: string; verb: string }
-    | { kind: "vehicle"; label: string; verb: string }
+    | { kind: "vehicle"; camper?: boolean; label: string; verb: string }
     | { kind: "dog"; label: string; verb: string }
     | { kind: "trader"; label: string; verb: string }
     | { kind: "folk"; id: number; act: "trade" | "talk" | "rent" | "stay"; label: string; verb: string }
@@ -1898,7 +1913,9 @@ function start(ctx: CanvasRenderingContext2D): void {
   }
 
   function enterCamper(): void {
-    if (state.driving || !nearestVehicle(state)) {
+    const near = nearestVehicle(state);
+    // Any parked car used to open the campervan interior.
+    if (state.driving || !near || near.kind !== "camper") {
       showToast("No camper nearby");
       return;
     }
@@ -1940,6 +1957,16 @@ function start(ctx: CanvasRenderingContext2D): void {
     return best;
   }
 
+  /**
+   * One label per body. Only the campervan has an interior to step into; a
+   * pickup used to offer "Enter pickup" and then drop you inside the camper
+   * room, where the world stops simulating (zombies, clock, combat).
+   */
+  function vehicleTarget(v: { kind: string }): Interaction {
+    if (v.kind === "camper") return { kind: "vehicle", camper: true, label: "Step inside the camper", verb: "Enter" };
+    return { kind: "vehicle", label: `Drive the ${vehicleName(v as never).toLowerCase()}`, verb: "Drive" };
+  }
+
   function interactionTarget(): Interaction {
     if (state.camper.inside) return camperTarget();
     const drop = nearestDrop(state);
@@ -1953,9 +1980,14 @@ function start(ctx: CanvasRenderingContext2D): void {
     }
     if (state.driving) return { kind: "vehicle", label: "Get out", verb: "Exit" };
     // People come first: a shopkeeper stands behind a counter, and the counter
-    // should not swallow the conversation.
+    // should not swallow the conversation. Unless the player is standing on a
+    // car: your own camper used to be unreachable when a townsfolk happened to
+    // be within 68 px, because the talk prompt always won.
     const near = folkNear(state.folk, state.player.x, state.player.y, state.clock, 34 * 2, world);
-    if (near) {
+    const closeTruck = nearestVehicle(state);
+    const truckD = closeTruck ? Math.hypot(closeTruck.x - state.player.x, closeTruck.y - state.player.y) : Infinity;
+    const folkD = near ? Math.hypot(near.pose.x - state.player.x, near.pose.y - state.player.y) : Infinity;
+    if (near && folkD <= truckD) {
       const f = near.folk;
       if (f.prof === "innkeeper") {
         const room = canRentRoom(state, f);
@@ -1980,13 +2012,13 @@ function start(ctx: CanvasRenderingContext2D): void {
       const c = world.containers[idx]!;
       const cd = (c.x - state.player.x) ** 2 + (c.y - state.player.y) ** 2;
       const td = (truck.x - state.player.x) ** 2 + (truck.y - state.player.y) ** 2;
-      if (td < cd) return { kind: "vehicle", label: `Enter ${vehicleName(truck).toLowerCase()}`, verb: "Enter" };
+      if (td < cd) return vehicleTarget(truck);
     }
     if (idx >= 0) {
       const text = containerText(idx);
       return { kind: "container", idx, ...text };
     }
-    if (truck) return { kind: "vehicle", label: `Enter ${vehicleName(truck).toLowerCase()}`, verb: "Enter" };
+    if (truck) return vehicleTarget(truck);
     if (nearDog(state) && state.dog && !state.dog.recruited) {
       return { kind: "dog", label: "Feed the dog", verb: "Feed" };
     }
@@ -2086,7 +2118,8 @@ function start(ctx: CanvasRenderingContext2D): void {
     }
     if (target.kind === "vehicle") {
       if (state.driving) exitVehicle(state);
-      else enterCamper();
+      else if (target.camper) enterCamper();
+      else enterVehicle(state);
       afterUse();
       return;
     }
