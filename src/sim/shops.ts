@@ -338,6 +338,22 @@ export function shelfCap(shop: Shop, id: string, day: number): number {
   return Math.max(0, Math.round(good.cap * vol));
 }
 
+/**
+ * Opening hours: a keeper trades 09:00–19:00. Outside that window the shop
+ * stays stocked but refuses business, so a night raid on a trader's shelves
+ * is not possible and the player must come back in the morning.
+ */
+export function shopOpen(clock: number): boolean {
+  const h = (Number.isFinite(clock) ? clock : 0) / 60;
+  const hh = ((h % 24) + 24) % 24;
+  return hh >= 9 && hh < 19;
+}
+
+/**
+ * Restock every shop to the current day. Kept separate from `shopOpen` on
+ * purpose: shelves advance on the day counter even while the keeper is
+ * asleep, so a shop that closes at night reopens with fresh stock.
+ */
 export function syncShops(shops: Shop[], day: number): void {
   for (const shop of shops) syncShop(shop, day);
 }

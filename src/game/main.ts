@@ -90,6 +90,7 @@ import {
   buyGood,
   sellGood,
   sellRows,
+  shopOpen,
   shopRows,
   syncShop,
   type Shop,
@@ -557,9 +558,15 @@ function start(ctx: CanvasRenderingContext2D): void {
     const shop = activeShop;
     if (shop) {
       syncShop(shop, state.day);
+      // Opening hours gate every trade: the keeper's shelves still advance with
+      // the day, but money only changes hands 09:00-19:00. Computed once per
+      // rebuild so the label, the buttons and the click guard cannot disagree.
+      const open = shopOpen(state.clock);
       if (tradeTitleEl) tradeTitleEl.textContent = shop.name;
       if (tradeSubEl) {
-        tradeSubEl.textContent = `${goldTotal(state.inventory)} gold on you - the keeper holds ${Math.floor(shop.gold)} gold`;
+        tradeSubEl.textContent = open
+          ? `${goldTotal(state.inventory)} gold on you - the keeper holds ${Math.floor(shop.gold)} gold`
+          : `Closed - the keeper is back at 09:00 (it is ${clockString(state.clock)})`;
       }
       const offer = upgradeOffer(shop);
       if (offer) {
@@ -597,24 +604,33 @@ function start(ctx: CanvasRenderingContext2D): void {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "build-row";
-        b.disabled = row.stock <= 0 || room <= 0 || goldTotal(state.inventory) < row.price;
+        b.disabled = !open || row.stock <= 0 || room <= 0 || goldTotal(state.inventory) < row.price;
         const left = document.createElement("span");
         const nm = document.createElement("div");
         nm.className = "bn";
         nm.textContent = itemName(row.id);
         const meta = document.createElement("div");
         meta.className = "bc";
-        meta.textContent = row.stock <= 0
-          ? "sold out"
-          : room <= 0
-            ? "your bag is full"
-            : `${row.stock} of ${row.capped} left`;
+        meta.textContent = !open
+          ? "closed until 09:00"
+          : row.stock <= 0
+            ? "sold out"
+            : room <= 0
+              ? "your bag is full"
+              : `${row.stock} of ${row.capped} left`;
         left.append(nm, meta);
         const price = document.createElement("span");
         price.className = "bd";
         price.textContent = `${row.price} gold`;
         b.append(left, price);
         b.addEventListener("click", () => {
+          // The button is already disabled while closed, but the guard keeps the
+          // rule enforced even if a future caller re-enables the row: no trade
+          // outside opening hours, whatever the UI says.
+          if (!open) {
+            showToast(`${shop.name} is closed until 09:00`);
+            return;
+          }
           const r = buyGood(shop, state.inventory, row.id, 1, state.day, affordable(state, row.id, 1));
           // A gun or a scope bought over the counter belongs in a slot, not in
           // the bag: buyGood() only moves item counts, so hand it over here.
@@ -641,7 +657,7 @@ function start(ctx: CanvasRenderingContext2D): void {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "build-row";
-        b.disabled = shop.gold < row.price;
+        b.disabled = !open || shop.gold < row.price;
         const left = document.createElement("span");
         const nm = document.createElement("div");
         nm.className = "bn";
