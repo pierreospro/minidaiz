@@ -1,6 +1,6 @@
-import { G, blockedAt, nearbyPropIndices, TILE, WORLD_PX, tileAt, type Prop, type World } from "./world";
+import { G, blockedAt, nearbyPropIndices, TILE, WORLD_PX, WORLD_TILES, tileAt, type Prop, type World } from "./world";
 import type { GameState, Structure } from "./sim";
-import { itemName } from "./loot";
+import { itemName, type LootStack } from "./loot";
 import { carryBonus, gainXp, levelForXp } from "./progression";
 import { capacityOf, carriedSize, itemSize } from "./equipment";
 
@@ -13,7 +13,8 @@ export type BuildKind =
   | "door"
   | "floor"
   | "stairs"
-  | "bench";
+  | "bench"
+  | "crate";
 
 export interface BuildDef {
   kind: BuildKind;
@@ -33,6 +34,7 @@ export const BUILDS: BuildDef[] = [
   { kind: "floor", name: "Floor", desc: "Foundation slab. Walls stand on it.", cost: { wood: 4 }, hp: 160 },
   { kind: "stairs", name: "Stairs", desc: "Walk on to reach an upper floor.", cost: { wood: 6, scrap: 2 }, hp: 150 },
   { kind: "bench", name: "Workbench", desc: "Stand at it to craft tools, ammo and gear.", cost: { wood: 8, scrap: 4 }, hp: 120 },
+  { kind: "crate", name: "Storage Crate", desc: "A lidded box: store what your bag cannot hold.", cost: { wood: 6, scrap: 3 }, hp: 100 },
 ];
 
 export const BUILD_BY_KIND: Record<BuildKind, BuildDef> = {
@@ -45,6 +47,7 @@ export const BUILD_BY_KIND: Record<BuildKind, BuildDef> = {
   floor: BUILDS[6]!,
   stairs: BUILDS[7]!,
   bench: BUILDS[8]!,
+  crate: BUILDS[9]!,
 };
 
 /** Structures that occupy a full tile and stop movement. */
@@ -52,6 +55,65 @@ export function isSolid(kind: string, st?: Structure): boolean {
   if (kind === "wall") return true;
   if (kind === "door") return !st?.open;
   return false;
+}
+
+/**
+ * Pieces that claim their tile in the world's collision layer.
+ *
+ * Barricades are deliberately left out: they use their own radial push in
+ * `step()` and the infected must be able to stand at 20 px to bite them down.
+ * Making a barricade a hard tile would keep the infected 21 px away and the
+ * barricade could never be destroyed, which would be a silent difficulty nerf.
+ */
+export function blocksWorld(kind: string, st?: Structure): boolean {
+  if (kind === "wall" || kind === "crate") return true;
+  if (kind === "door") return !st?.open;
+  return false;
+}
+
+/** Footprint in tiles, centred on the structure's position. */
+export function footprintOf(kind: BuildKind): { w: number; h: number } {
+  // Every piece is one tile for now. Kept as a function so a wider piece (a
+  // 2x1 gate, say) only has to change here and in `stampStructure`.
+  void kind;
+  return { w: 1, h: 1 };
+}
+
+const tileIndex = (tx: number, ty: number): number => ty * WORLD_TILES + tx;
+
+/**
+ * Claim (+1) or release (-1) the tiles a structure covers.
+ *
+ * Counts, not flags: two pieces may never share a tile today, but a released
+ * piece must never open a hole it did not create, and a count makes that
+ * impossible by construction. Out-of-bounds tiles are ignored (the build
+ * validator already keeps pieces inside the map).
+ */
+export function stampStructure(w: World, st: Structure, delta: 1 | -1): void {
+  if (!blocksWorld(st.kind, st)) return;
+  const fp = footprintOf(st.kind as BuildKind);
+  const tx0 = Math.floor((st.x - (fp.w * TILE) / 2) / TILE);
+  const ty0 = Math.floor((st.y - (fp.h * TILE) / 2) / TILE);
+  for (let ty = ty0; ty < ty0 + fp.h; ty++) {
+    for (let tx = tx0; tx < tx0 + fp.w; tx++) {
+      if (tx < 0 || ty < 0 || tx >= WORLD_TILES || ty >= WORLD_TILES) continue;
+      const i = tileIndex(tx, ty);
+      const cur = w.buildBlocks[i] ?? 0;
+      w.buildBlocks[i] = Math.max(0, Math.min(255, cur + delta));
+    }
+  }
+}
+
+/**
+ * Rebuild the whole build layer from `state.structures`.
+ *
+ * Called after a load, when the structures come back from JSON and the world
+ * has just been regenerated: without this, a reloaded fort would be walkable
+ * through and the save would be a lie.
+ */
+export function refreshBlocking(s: GameState, w: World): void {
+  w.buildBlocks.fill(0);
+  for (const st of s.structures) stampStructure(w, st, 1);
 }
 
 /** True when a wall/door tile covers this world point. */
@@ -65,12 +127,17 @@ export function blockedByStructure(s: GameState, x: number, y: number): boolean 
 }
 
 /** Toggle a door if the player is next to it. Returns the new state. */
-export function toggleDoor(s: GameState, st: Structure): boolean | null {
+export function toggleDoor(s: GameState, w: World, st: Structure): boolean | null {
   if (st.kind !== "door") return null;
   const dx = st.x - s.player.x;
   const dy = st.y - s.player.y;
   if (dx * dx + dy * dy > 42 * 42) return null;
+  // Release the tile first, flip, then claim it again only if the door is now
+  // shut. Doing it around the flip keeps the count honest without a full
+  // rebuild of the layer on every door the player touches.
+  stampStructure(w, st, -1);
   st.open = !st.open;
+  stampStructure(w, st, 1);
   s.notices.push(st.open ? "Door opened" : "Door closed");
   return st.open;
 }
@@ -258,7 +325,10 @@ export function canPlace(
     const t = tileAt(w, spot.tx, spot.ty);
     if (t === G.Water || t === G.Deep) return { ok: false, reason: "Not on water", ...spot };
     if (t === G.Wall) return { ok: false, reason: "Blocked ground", ...spot };
-  } else if (blockedAt(w, spot.x, spot.y)) {
+  } else if (!buildable && blockedAt(w, spot.x, spot.y)) {
+    // Ground-level furniture needs open ground. An upper-storey piece is held
+    // up by its slab, and that slab shares a tile with the wall below it, so
+    // testing the collision layer upstairs would forbid building at all.
     return { ok: false, reason: "Blocked ground", ...spot };
   }
   for (const st of s.structures) {
@@ -308,7 +378,7 @@ export function build(
     else s.inventory[id] = have - n;
   }
   const id = (s.structures.reduce((m, x) => Math.max(m, x.id), 0) as number) + 1;
-  s.structures.push({
+  const piece: Structure = {
     id,
     kind,
     x: check.x,
@@ -321,11 +391,80 @@ export function build(
     open: false,
     support: 1,
     noSupportT: 0,
-  });
+    contents: kind === "crate" ? [] : undefined,
+  };
+  s.structures.push(piece);
+  // Claim the tile in the world collision layer: zombies path around it,
+  // bullets stop at it, cars bump into it, and the player cannot walk through.
+  stampStructure(w, piece, 1);
   if (level > 0) updateSupport(s);
   gainXp(s, 8);
   s.notices.push(`Built ${def.name.toLowerCase()}`);
   return true;
+}
+
+/**
+ * Part of the build cost recovered when a piece is torn down.
+ *
+ * Half, rounded down, so a piece is always a net loss: building and removing
+ * must never be a way to duplicate materials. A 6-wood wall returns 3.
+ */
+export const DISMANTLE_REFUND = 0.5;
+
+/**
+ * Take a piece of your own build apart and recover part of its cost.
+ *
+ * Idempotent by construction: the piece is looked up in `state.structures`,
+ * and a piece that is not there returns false without paying anything. That
+ * matters because the UI can fire twice (key repeat, a stale list) and because
+ * a double refund would be free wood.
+ *
+ * A crate with anything inside refuses to come apart — otherwise its contents
+ * would have to be conjured onto the ground or into the bag in the middle of
+ * a fight, and one of those two always loses items.
+ */
+export function dismantle(s: GameState, w: World, target: Structure | number): boolean {
+  const st = typeof target === "number" ? s.structures.find((x) => x.id === target) ?? null : target;
+  if (!st) return false;
+  const def = BUILD_BY_KIND[st.kind as BuildKind];
+  if (!def) return false;
+  const idx = s.structures.indexOf(st);
+  if (idx < 0) return false;
+  if (st.contents !== undefined && st.contents.length > 0) {
+    s.notices.push("Empty the crate before you tear it down");
+    return false;
+  }
+  s.structures.splice(idx, 1);
+  stampStructure(w, st, -1);
+  updateSupport(s);
+  const back: string[] = [];
+  for (const [id, n] of Object.entries(def.cost)) {
+    const refund = Math.floor(n * DISMANTLE_REFUND);
+    if (refund <= 0) continue;
+    s.inventory[id] = (s.inventory[id] ?? 0) + refund;
+    back.push(`${refund}x ${itemName(id).toLowerCase()}`);
+  }
+  s.notices.push(
+    back.length > 0
+      ? `Tore down the ${def.name.toLowerCase()}: ${back.join(", ")} back`
+      : `Tore down the ${def.name.toLowerCase()}`,
+  );
+  return true;
+}
+
+/** Closest piece of your own build you could tear down. */
+export function nearestStructure(s: GameState, radius: number): Structure | null {
+  let best: Structure | null = null;
+  let bestD = radius * radius;
+  for (const st of s.structures) {
+    if (!BUILD_BY_KIND[st.kind as BuildKind]) continue;
+    const d = (st.x - s.player.x) ** 2 + (st.y - s.player.y) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = st;
+    }
+  }
+  return best;
 }
 
 const GATHER: Partial<Record<Prop["kind"], { id: string; min: number; max: number; label: string }>> = {
@@ -500,7 +639,11 @@ export function updateStructures(s: GameState, w: World, dt: number): void {
     }
   }
   const broken = s.structures.some((st) => st.hp <= 0);
-  if (broken) s.structures = s.structures.filter((st) => st.hp > 0);
+  if (broken) {
+    // A destroyed piece must release its tile, or the world keeps a ghost wall.
+    for (const st of s.structures) if (st.hp <= 0) stampStructure(w, st, -1);
+    s.structures = s.structures.filter((st) => st.hp > 0);
+  }
 
   // upper storeys only stand while something holds them up
   if (broken || s.ticks % 20 === 0) updateSupport(s);
@@ -516,6 +659,7 @@ export function updateStructures(s: GameState, w: World, dt: number): void {
   }
   if (falling.length) {
     for (const st of falling) {
+      stampStructure(w, st, -1);
       s.notices.push("A floor gave way");
       for (let i = 0; i < 5 && s.particles.length < 160; i++) {
         s.particles.push({

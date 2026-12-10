@@ -237,6 +237,17 @@ export interface World {
   tiles: Uint8Array;
   biome: Uint8Array;
   blocked: Uint8Array;
+  /**
+   * Second collision layer, claimed by the player's own build.
+   *
+   * `blocked` is baked at generation time from terrain and the map's walls; it
+   * is never edited at runtime because clearing a bit could open a hole in a
+   * building. Player pieces therefore live in their own count array, and
+   * `blockedAt` treats either layer as solid. Counts (not flags) so two pieces
+   * can never unblock a tile they share, and so a piece removed after a reload
+   * cannot clear anything it did not claim.
+   */
+  buildBlocks: Uint8Array;
   props: Prop[];
   fires: Prop[];
   soft: Prop[];
@@ -1014,6 +1025,7 @@ export function generateWorld(seed: number): World {
     tiles,
     biome,
     blocked,
+    buildBlocks: new Uint8Array(blocked.length),
     props,
     fires,
     soft,
@@ -1083,9 +1095,14 @@ export function blockedAt(w: World, x: number, y: number): boolean {
   const y0 = Math.floor((y - 6) / TILE);
   const y1 = Math.floor((y + 2) / TILE);
   if (x0 < 0 || y0 < 0 || x1 >= WORLD_TILES || y1 >= WORLD_TILES) return true;
+  const build = w.buildBlocks;
   for (let ty = y0; ty <= y1; ty++) {
     for (let tx = x0; tx <= x1; tx++) {
-      if (w.blocked[ty * WORLD_TILES + tx] === 1) return true;
+      const i = ty * WORLD_TILES + tx;
+      if (w.blocked[i] === 1) return true;
+      // A player-built wall is as solid as a map wall for pathing, bullets,
+      // dogs and cars alike. Guarded so a hand-made World in a probe still works.
+      if (build !== undefined && (build[i] ?? 0) > 0) return true;
     }
   }
   return false;

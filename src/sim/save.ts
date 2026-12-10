@@ -4,6 +4,7 @@ import { walkableNear, WORLD_PX, type World } from "./world";
 import { ITEMS, type LootStack } from "./loot";
 import { createEquipment, type EquipSlot, type Equipment } from "./equipment";
 import { createVehicles, type Vehicle } from "./vehicles";
+import { refreshBlocking } from "./base";
 import { syncProgression } from "./progression";
 import {
   ATTACHMENT_NAME,
@@ -45,6 +46,8 @@ export interface SaveV11 {
     z?: number;
     open?: boolean;
     support?: number;
+    /** Crates only: what is inside, saved with the piece. */
+    contents?: Array<{ id: string; n: number }>;
   }>;
   gathered: Array<[number, number]>;
   vehicle: { x: number; y: number; angle: number; speed: number; fuel: number; hp: number; armor?: number } | null;
@@ -130,6 +133,7 @@ export function serialize(s: GameState, w: World): string {
       z: st.z ?? 0,
       open: st.open === true,
       support: st.support ?? 1,
+      contents: st.contents ? st.contents.map((x) => ({ id: x.id, n: x.n })) : undefined,
     })),
     gathered: Object.keys(s.gathered)
       .filter((k) => (s.gathered[Number(k)] ?? 0) > s.ticks)
@@ -313,7 +317,20 @@ function readSlot(raw: unknown, weapons: SaveV11["weapons"]): number {
   return first >= 0 ? first : 0;
 }
 
-const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator", "wall", "door", "floor", "stairs", "bench"]);
+const STRUCT_KINDS = new Set(["campfire", "barricade", "spikes", "crop", "generator", "wall", "door", "floor", "stairs", "bench", "crate"]);
+
+/** Read a crate's contents; unknown item ids and non-positive counts are dropped. */
+function readContents(raw: unknown): Array<{ id: string; n: number }> | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: Array<{ id: string; n: number }> = [];
+  for (const row of raw) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    if (typeof r.id !== "string" || !ITEMS[r.id] || !finite(r.n) || r.n <= 0) continue;
+    out.push({ id: r.id, n: Math.min(9999, Math.floor(r.n)) });
+  }
+  return out;
+}
 
 function readStructures(raw: unknown): SaveV11["structures"] {
   if (!Array.isArray(raw)) return [];
@@ -336,6 +353,7 @@ function readStructures(raw: unknown): SaveV11["structures"] {
       z: finite(r.z) ? Math.max(0, Math.min(1, Math.floor(r.z))) : 0,
       open: r.open === true,
       support: finite(r.support) ? (r.support > 0 ? 1 : 0) : 1,
+      contents: kind === "crate" ? readContents(r.contents) ?? [] : undefined,
     });
     nextId = Math.max(nextId, out[out.length - 1]!.id + 1);
   }
@@ -618,7 +636,11 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
     z: st.z ?? 0,
     open: st.open === true,
     support: st.support ?? 1,
+    contents: st.contents ? st.contents.map((x) => ({ id: x.id, n: x.n })) : undefined,
   }));
+  // The world was regenerated from the seed: rebuild the player-build collision
+  // layer from the restored pieces, otherwise a reloaded fort is walkable.
+  refreshBlocking(s, w);
   s.gathered = {};
   for (const [i, t] of sv.gathered) s.gathered[i] = t;
   const VEHOOD = new Set(["camper", "pickup", "hatch"]);

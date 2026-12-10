@@ -2,7 +2,7 @@ import { createInput } from "./input";
 import { createAudio } from "./audio";
 import { RENDER_SCALE } from "../render/art";
 import { ISO_K, createRenderer, screenToWorld, type Camera } from "../render/renderer";
-import { generateWorld, nearbyPropIndices, WORLD_PX, TILE, biomeAt, walkableNear, type World } from "../sim/world";
+import { generateWorld, nearbyPropIndices, WORLD_PX, WORLD_TILES, TILE, biomeAt, walkableNear, type World } from "../sim/world";
 import {
   clockString,
   createState,
@@ -110,18 +110,21 @@ import {
   stayWith,
 } from "../sim/housing";
 import { goldTotal } from "../sim/economy";
+import { shelterAt } from "../sim/shelter";
 import { buildingFurniture, type FurnitureKind } from "../sim/world";
 import {
   BUILDS,
   build as placeStructure,
   canAfford,
   costString,
+  dismantle as dismantlePiece,
   gather as doGather,
   gatherLabel,
   gatherableAt,
   harvestCrop,
   nearestCrop,
   nearestHurtStructure,
+  nearestStructure,
   nearestStructureKind,
   repairStructure,
   structureMaxHp,
@@ -1687,6 +1690,16 @@ function start(ctx: CanvasRenderingContext2D): void {
         items: state.camper.stash,
       };
     }
+    if (source.type === "crate") {
+      const st = state.structures.find((x) => x.id === source.id && x.kind === "crate");
+      if (!st) return null;
+      const items = st.contents ?? (st.contents = []);
+      return {
+        title: "Storage Crate",
+        sub: items.length === 0 ? "Empty. Store what your bag cannot hold." : "Tap an item to take it.",
+        items,
+      };
+    }
     if (source.type === "container") {
       const c = source.index === undefined ? undefined : world.containers[source.index];
       if (!c) return null;
@@ -1858,6 +1871,8 @@ function start(ctx: CanvasRenderingContext2D): void {
     | { kind: "sleep"; label: string; verb: string }
     | { kind: "gather"; idx: number; label: string; verb: string }
     | { kind: "door"; id: number; label: string; verb: string }
+    | { kind: "crate"; id: number; label: string; verb: string }
+    | { kind: "dismantle"; id: number; label: string; verb: string }
     | { kind: "repair"; id: number; label: string; verb: string }
     | { kind: "harvest"; label: string; verb: string }
     | { kind: "camperEnter"; label: string; verb: string }
@@ -2042,6 +2057,8 @@ function start(ctx: CanvasRenderingContext2D): void {
         verb: canJoin ? "Ask" : "Talk",
       };
     }
+    const crate = nearestStructureKind(state, "crate", 44);
+    if (crate) return { kind: "crate", id: crate.id, label: "Open the storage crate", verb: "Open" };
     const hurt = nearestHurtStructure(state, 44);
     if (hurt) {
       const pct = Math.round((hurt.hp / structureMaxHp(hurt)) * 100);
@@ -2065,6 +2082,11 @@ function start(ctx: CanvasRenderingContext2D): void {
     if (nearestTent(48) >= 0) return { kind: "sleep", label: "Sleep until morning", verb: "Sleep" };
     const g = gatherableAt(state, world);
     if (g >= 0) return { kind: "gather", idx: g, label: gatherLabel(world, g), verb: "Gather" };
+    // Last resort: a piece of your own build within arm's reach. It is offered
+    // after everything else so it never steals the prompt from a fire, a crate
+    // or a door; that is also how you clear a wall you placed by mistake.
+    const own = nearestStructure(state, 44);
+    if (own) return { kind: "dismantle", id: own.id, label: `Tear down the ${own.kind}`, verb: "Tear down" };
     return null;
   }
 
@@ -2085,13 +2107,32 @@ function start(ctx: CanvasRenderingContext2D): void {
       else refreshHud();
       return;
     }
+    if (target.kind === "crate") {
+      const st = state.structures.find((q) => q.id === target.id && q.kind === "crate");
+      if (!st) {
+        showToast("The crate is gone");
+        return;
+      }
+      openLoot({ type: "crate", id: st.id });
+      return;
+    }
+    if (target.kind === "dismantle") {
+      const st = state.structures.find((q) => q.id === target.id);
+      if (!st) {
+        showToast("That is already gone");
+        return;
+      }
+      if (dismantlePiece(state, world, st)) afterUse();
+      else refreshHud();
+      return;
+    }
     if (target.kind === "door") {
       const st = state.structures.find((q) => q.id === target.id);
       if (!st) {
         showToast("Door is gone");
         return;
       }
-      if (toggleDoor(state, st) === null) {
+      if (toggleDoor(state, world, st) === null) {
         showToast("Step closer");
         return;
       }
@@ -2429,6 +2470,44 @@ function start(ctx: CanvasRenderingContext2D): void {
         const ok = placeStructure(state, world, kind, undefined, undefined, buildLevel);
         afterUse();
         return ok;
+      },
+      /** Shelter class of the spot the player stands on: open / interior / vehicle. */
+      shelter() {
+        return shelterAt(state, world);
+      },
+      /** Player-built pieces, with the crate contents when there are any. */
+      structures() {
+        return state.structures.map((st) => ({
+          id: st.id,
+          kind: st.kind,
+          x: st.x,
+          y: st.y,
+          hp: st.hp,
+          open: st.open === true,
+          contents: st.contents ? st.contents.map((x) => ({ id: x.id, n: x.n })) : null,
+        }));
+      },
+      /** Tear down the nearest piece of your own build; false when there is none. */
+      dismantleNear() {
+        const st = nearestStructure(state, 44);
+        if (!st) return false;
+        const ok = dismantlePiece(state, world, st);
+        afterUse();
+        return ok;
+      },
+      /** True when the tile under x,y is claimed by a player-built solid. */
+      buildBlocked(x: number, y: number) {
+        const tx = Math.floor(x / TILE);
+        const ty = Math.floor(y / TILE);
+        return (world.buildBlocks[ty * WORLD_TILES + tx] ?? 0) > 0;
+      },
+      craft(id: string) {
+        const ok = craft(state, id, world);
+        afterUse();
+        return ok;
+      },
+      craftReason(id: string) {
+        return blockReason(state, world, id);
       },
       gatherNear() {
         const i = gatherableAt(state, world);

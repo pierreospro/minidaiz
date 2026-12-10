@@ -544,6 +544,34 @@ export function createRenderer(f: Factory, target: Ctx, view: Viewport): Rendere
       drawFire(ctx, ox, oy - 3, elapsed);
       return;
     }
+    if (st.kind === "crate") {
+      const damage = Math.max(0, 1 - st.hp / 100);
+      drawShadow(ctx, ox, oy, 12);
+      // body
+      const wood = damage > 0.5 ? "#7a5a38" : "#8f6b41";
+      const face = ctx.createLinearGradient(0, oy - 20, 0, oy);
+      face.addColorStop(0, wood);
+      face.addColorStop(1, damage > 0.5 ? "#5c422a" : "#6d4f30");
+      ctx.fillStyle = face;
+      ctx.beginPath();
+      ctx.roundRect(ox - 14, oy - 18, 28, 18, 2);
+      ctx.fill();
+      // lid
+      ctx.fillStyle = damage > 0.5 ? "#8a6642" : "#a67c4e";
+      ctx.beginPath();
+      ctx.roundRect(ox - 15, oy - 22, 30, 5, 2);
+      ctx.fill();
+      // iron bands and a latch
+      ctx.fillStyle = "rgba(48,52,54,0.85)";
+      ctx.fillRect(ox - 11, oy - 22, 2, 22);
+      ctx.fillRect(ox + 9, oy - 22, 2, 22);
+      ctx.fillRect(ox - 2.5, oy - 19, 5, 4);
+      if (damage > 0.4) {
+        ctx.fillStyle = "rgba(28,20,14,0.55)";
+        ctx.fillRect(ox - 8, oy - 12, 6, 3);
+      }
+      return;
+    }
     if (st.kind === "bench") {
       const hurt = Math.max(0, 1 - st.hp / 120);
       // legs

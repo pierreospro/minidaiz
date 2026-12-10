@@ -1901,9 +1901,9 @@ describe("walls, doors and floors", () => {
     expect(build(s, w, "door")).toBe(true);
     const door = s.structures[s.structures.length - 1]!;
     expect(solidAt(s, door.x, door.y)).toBe(true);
-    expect(toggleDoor(s, door)).toBe(true);
+    expect(toggleDoor(s, w, door)).toBe(true);
     expect(solidAt(s, door.x, door.y)).toBe(false);
-    expect(toggleDoor(s, door)).toBe(false);
+    expect(toggleDoor(s, w, door)).toBe(false);
     expect(solidAt(s, door.x, door.y)).toBe(true);
   });
 

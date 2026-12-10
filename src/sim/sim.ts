@@ -222,7 +222,8 @@ export interface Structure {
     | "door"
     | "floor"
     | "stairs"
-    | "bench";
+    | "bench"
+    | "crate";
   x: number;
   y: number;
   hp: number;
@@ -236,6 +237,8 @@ export interface Structure {
   /** 1 = held up, 0 = unsupported and about to collapse. */
   support?: number;
   noSupportT?: number;
+  /** Crates only: what is inside. Saved with the structure, not with the bag. */
+  contents?: LootStack[];
 }
 
 /** Walls and closed doors stop movement on their tile. */
@@ -472,7 +475,7 @@ export function nearestContainer(s: GameState, w: World): number {
 }
 
 export interface LootSource {
-  type: "container" | "body" | "camper";
+  type: "container" | "body" | "camper" | "crate";
   index?: number;
   id?: number;
 }
@@ -489,6 +492,14 @@ export function openContainer(s: GameState, w: World, index: number): boolean {
 
 export function lootSourceItems(s: GameState, w: World, source: LootSource): LootStack[] | null {
   if (source.type === "camper") return s.camper.stash;
+  if (source.type === "crate") {
+    // A crate you built is a container like any other: take/store/takeAll all
+    // go through this one lookup, so storage and retrieval cannot drift apart.
+    const st = s.structures.find((x) => x.id === source.id && x.kind === "crate");
+    if (!st) return null;
+    if (!st.contents) st.contents = [];
+    return st.contents;
+  }
   if (source.type === "container") {
     const c = source.index === undefined ? undefined : w.containers[source.index];
     return c ? c.loot : null;
