@@ -26,14 +26,16 @@ import {
   createShops,
   sellGood,
   sellRows,
+  shopNear,
   shelfCap,
   shopRows,
   supplyFactor,
+  syncShops,
   syncShop,
   upgradeOffer,
   upgradeShop,
 } from "../src/sim/shops";
-import { addFriendship, chatter, createFolk, folkPose, friendKey, friendship } from "../src/sim/townsfolk";
+import { CHATTER, addFriendship, chatter, createFolk, folkPose, friendKey, friendTitle, friendship } from "../src/sim/townsfolk";
 import { addFriendship as _unused } from "../src/sim/townsfolk";
 import {
   canRentRoom,
@@ -42,6 +44,7 @@ import {
   claimWild,
   giftItem,
   homeIsCurrent,
+  homeLabel,
   rentRoom,
   stayWith,
 } from "../src/sim/housing";
@@ -55,6 +58,8 @@ import {
   refuel,
   updateVehicle,
   upgradeVehicle,
+  vehicleName,
+  vehicleNear,
 } from "../src/sim/vehicles";
 import { drawVehicleArt } from "../src/render/vehicles";
 import { WEAPONS, createWeapon } from "../src/sim/weapons";
@@ -757,5 +762,131 @@ describe("bought or crafted gear reaches a slot", () => {
     expect(s.weapons[0]?.id).toBe("pistol");
     expect(ITEMS.pipePistol).toBeUndefined(); // the phantom id is gone
     expect(Object.values(SHOP_DEFS).some((d) => d.goods.some((g) => g.id === "pipePistol"))).toBe(false);
+  });
+});
+
+/* ------------------------------------------- remaining public surface */
+
+describe("shop helpers", () => {
+  it("finds the closest shop inside the radius and nothing outside it", () => {
+    const shops = createShops(world);
+    const shop = shops[2]!;
+    const hit = shopNear(shops, shop.x + 10, shop.y + 4, 52);
+    expect(hit?.id).toBe(shop.id);
+    expect(shopNear(shops, shop.x + 5000, shop.y, 52)).toBe(null);
+    // A tighter radius than the offset must miss.
+    expect(shopNear([shop], shop.x + 60, shop.y, 52)).toBe(null);
+  });
+
+  it("refreshes every shop in one pass", () => {
+    const shops = createShops(world);
+    syncShops(shops, 5);
+    expect(shops.every((sh) => sh.day === 5)).toBe(true);
+    expect(shops.every((sh) => Object.values(sh.stock).every((n) => n >= 0))).toBe(true);
+  });
+
+  it("lists only sellable goods by price, highest first, never gold", () => {
+    const shop = createShops(world).find((s) => s.kind === "general")!;
+    const inv: Record<string, number> = { scrap: 2, cloth: 5, goldCoin: 30, goldBar: 1, bandage: 1 };
+    const rows = sellRows(shop, inv);
+    expect(rows.some((r) => r.id.startsWith("gold"))).toBe(false);
+    for (let i = 1; i < rows.length; i++) expect(rows[i - 1]!.price).toBeGreaterThanOrEqual(rows[i]!.price);
+    expect(rows.find((r) => r.id === "cloth")?.have).toBe(5);
+  });
+
+  it("describes the next upgrade in a way a player can read", () => {
+    const shop = createShops(world).find((s) => s.kind === "farm")!;
+    const first = upgradeOffer(shop)!;
+    expect(first.label).toContain("0/3");
+    expect(first.cost).toBeGreaterThan(0);
+    shop.staff = 3;
+    const land = upgradeOffer(shop)!;
+    expect(land.kind).toBe("land");
+    expect(land.label.toLowerCase()).toContain("land");
+    shop.land = 3;
+    expect(upgradeOffer(shop)).toBe(null);
+  });
+});
+
+describe("housing labels", () => {
+  it("names every kind of bed and marks the expired ones", () => {
+    const s = createState(world);
+    expect(homeLabel(s)).toBe("no bed");
+    s.home = { x: 0, y: 0, town: "", kind: "owned", until: 0 };
+    expect(homeLabel(s)).toBe("homestead in the wild");
+    s.home = { x: 0, y: 0, town: "Tarn", kind: "owned", until: 0 };
+    expect(homeLabel(s)).toBe("lot in Tarn");
+    s.day = 3;
+    s.home = { x: 0, y: 0, town: "Tarn", kind: "rented", until: 4 };
+    expect(homeLabel(s)).toBe("room in Tarn");
+    s.day = 9;
+    expect(homeLabel(s)).toContain("expired");
+    s.home = { x: 0, y: 0, town: "Tarn", kind: "friend", until: 9 };
+    expect(homeLabel(s)).toContain("staying with a friend");
+    s.day = 10;
+    expect(homeLabel(s)).toContain("over");
+  });
+});
+
+describe("townsfolk helpers", () => {
+  it("ranks friendship titles by threshold", () => {
+    expect(friendTitle(-10)).toBe("stranger");
+    expect(friendTitle(0)).toBe("stranger");
+    expect(friendTitle(5)).toBe("stranger who knows your name");
+    expect(friendTitle(20)).toBe("acquaintance");
+    expect(friendTitle(50)).toBe("friend");
+    expect(friendTitle(80)).toBe("close friend");
+    expect(friendTitle(100)).toBe("close friend");
+  });
+
+  it("repeats a line for two hours, then moves on", () => {
+    const folk = createFolk(world, createShops(world));
+    // The apothecary only ever says one thing, so check the trades that have a
+    // real line pool.
+    for (const f of folk.filter((x) => x.prof === "farmer" || x.prof === "shopkeeper").slice(0, 4)) {
+      expect(chatter(f, 600)).toBe(chatter(f, 600 + 119));
+      const lines = new Set([chatter(f, 0), chatter(f, 120), chatter(f, 240), chatter(f, 360), chatter(f, 480)]);
+      expect(lines.size).toBeGreaterThan(1);
+    }
+  });
+});
+
+describe("vehicle helpers", () => {
+  it("names a missing vehicle instead of crashing", () => {
+    expect(vehicleName(null)).toBe("vehicle");
+    expect(vehicleName(undefined)).toBe("vehicle");
+    expect(vehicleName({ kind: "pickup" } as never)).toBe("Pickup");
+  });
+
+  it("only claims a car is at hand inside 56 px", () => {
+    const s = createState(world);
+    const v = s.vehicles[0]!;
+    s.player.x = v.x + 40;
+    s.player.y = v.y;
+    expect(vehicleNear(s)).toBe(true);
+    s.player.x = v.x + 200;
+    expect(vehicleNear(s)).toBe(false);
+  });
+
+  it("moves one gun out of a stack of two", () => {
+    const s = createState(world);
+    s.weapons = [null, null, null];
+    s.inventory = { pistol: 2 };
+    expect(stowCarriedWeapon(s, "pistol")).toBe(true);
+    expect(s.inventory.pistol).toBe(1);
+    expect(s.weapons.filter(Boolean)).toHaveLength(1);
+  });
+});
+
+describe("dialogue variety", () => {
+  // A profession with a single line repeats it every two hours, which reads as
+  // a broken NPC. Two lines is the floor for every trade in town.
+  it("gives every trade at least two things to say", () => {
+    const professions = Object.keys(CHATTER) as Array<keyof typeof CHATTER>;
+    expect(professions.length).toBeGreaterThanOrEqual(10);
+    for (const prof of professions) {
+      expect(CHATTER[prof].length, prof).toBeGreaterThanOrEqual(2);
+      expect(CHATTER[prof].every((line) => line.trim().length > 10), prof).toBe(true);
+    }
   });
 });

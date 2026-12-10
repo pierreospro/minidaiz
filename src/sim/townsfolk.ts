@@ -298,7 +298,7 @@ export function friendTitle(v: number): string {
   return "stranger";
 }
 
-const CHATTER: Record<Profession, string[]> = {
+export const CHATTER: Record<Profession, string[]> = {
   farmer: [
     "Soil's good this year. If the rain holds, I'll have wheat for weeks.",
     "I bring in about fifty bundles a day. Buy them all and that's your lot till tomorrow.",
@@ -317,22 +317,38 @@ const CHATTER: Record<Profession, string[]> = {
   handyman: [
     "I can sell you nails, but I won't come hold the hammer.",
     "Planks, scrap, tape. That's a house if you're patient.",
+    "Roof first, then the door. Get that order wrong and the rain wins.",
   ],
   gunsmith: [
     "Ammo's priced by the round. Always has been.",
     "You want the rifle? You want to pay for it, too.",
+    "Clean it after every fight. Rust is slower than the infected, and just as sure.",
   ],
   medic: [
     "Bandages are cheap. Don't wait until you need them to buy them.",
     "I patch what I can. The rest is luck.",
+    "Bring me clean water and I'll show you how to close a wound properly.",
   ],
-  apothecary: ["Antibiotics are worth more than gold, and I price them like it."],
+  apothecary: [
+    "Antibiotics are worth more than gold, and I price them like it.",
+    "Wash the wound, then wash it again. Most fevers start with dirty hands.",
+    "I can sell you something for the fever. The fear is your own business.",
+  ],
   innkeeper: [
     "A bed's twenty-two gold. Friends of mine sleep free.",
     "No trouble under my roof. Understand?",
+    "Boots off at the door. I mean it.",
   ],
-  guard: ["Town's quiet. Keep it that way.", "Zombies don't come in here. You, I'm less sure about."],
-  elder: ["This town was four hundred people once. Now count the roofs.", "Buy land, boy. Land doesn't rot."],
+  guard: [
+    "Town's quiet. Keep it that way.",
+    "Zombies don't come in here. You, I'm less sure about.",
+    "Curfew isn't a rule, it's advice. Take it.",
+  ],
+  elder: [
+    "This town was four hundred people once. Now count the roofs.",
+    "Buy land, boy. Land doesn't rot.",
+    "I remember when the lights stayed on. Don't ask me to describe it.",
+  ],
 };
 
 export function chatter(f: Folk, clock: number): string {
