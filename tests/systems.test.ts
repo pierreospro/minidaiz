@@ -36,7 +36,6 @@ import {
   upgradeShop,
 } from "../src/sim/shops";
 import { CHATTER, addFriendship, chatter, createFolk, folkPose, friendKey, friendTitle, friendship } from "../src/sim/townsfolk";
-import { addFriendship as _unused } from "../src/sim/townsfolk";
 import {
   canRentRoom,
   canStayWith,
@@ -63,8 +62,6 @@ import {
 } from "../src/sim/vehicles";
 import { drawVehicleArt } from "../src/render/vehicles";
 import { WEAPONS, createWeapon } from "../src/sim/weapons";
-
-void _unused;
 
 const world = generateWorld(2024);
 
