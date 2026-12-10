@@ -13,6 +13,7 @@
     "stats": "esbuild tools/worldstats.ts --bundle --platform=node --format=esm --outfile=.tmp/worldstats.mjs --log-level=warning && node .tmp/worldstats.mjs",
     "vischeck": "esbuild tools/vischeck.ts --bundle --platform=node --format=esm --outfile=.tmp/vischeck.mjs --external:canvas --log-level=warning && node .tmp/vischeck.mjs",
     "test:play": "node tools/playtest.mjs --seconds=60",
+    "check:hours": "node tools/hours-check.mjs",
     "verify": "npm run typecheck && npm test && npm run build && npm run smoke && npm run test:play"
   },
   "devDependencies": {
