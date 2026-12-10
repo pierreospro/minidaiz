@@ -36,6 +36,8 @@ const arg = (name, fallback) => {
   return hit ? hit.slice(name.length + 3) : fallback;
 };
 const SECONDS = Number(arg("seconds", "60"));
+// --url=https://... plays the deployed build instead of the local dist/.
+const LIVE_URL = arg("url", "");
 const OUT = arg("out", path.join(root, ".tmp", "playtest"));
 const HEADED = process.argv.includes("--headed");
 
@@ -132,7 +134,7 @@ const snapshot = () => {
 
 async function main() {
   await mkdir(OUT, { recursive: true });
-  const { server, port } = await serveDist();
+  const { server, port } = LIVE_URL ? { server: { close() {} }, port: 0 } : await serveDist();
   const browser = await chromium.launch({
     headless: !HEADED,
     args: ["--no-sandbox", "--disable-dev-shm-usage", "--mute-audio", "--autoplay-policy=no-user-gesture-required"],
@@ -145,7 +147,9 @@ async function main() {
   page.on("requestfailed", (req) => results.errors.push(`requestfailed: ${req.url()} ${req.failure()?.errorText ?? ""}`));
 
   try {
-    await page.goto(`http://127.0.0.1:${port}/?diag=1`, { waitUntil: "load", timeout: 30000 });
+    const target = LIVE_URL ? `${LIVE_URL}${LIVE_URL.includes("?") ? "&" : "?"}diag=1` : `http://127.0.0.1:${port}/?diag=1`;
+    results.target = target;
+    await page.goto(target, { waitUntil: "load", timeout: 45000 });
     // The boot overlay clears only once the first frame has been painted.
     await page.waitForFunction(() => {
       const d = document.getElementById("diag")?.textContent ?? "";
