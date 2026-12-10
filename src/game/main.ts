@@ -1,3 +1,4 @@
+import "../fonts.css";
 import { createInput } from "./input";
 import { createAudio } from "./audio";
 import { RENDER_SCALE } from "../render/art";
