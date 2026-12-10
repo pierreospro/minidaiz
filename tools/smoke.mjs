@@ -329,7 +329,8 @@ if (api) {
 
 let truck = null;
 if (api) {
-  const v0 = api.state.vehicle;
+  // Parked cars live in state.vehicles; state.vehicle is only set while driving.
+  const v0 = api.state.vehicles?.[0] ?? api.state.vehicle;
   if (v0) {
     api.teleport(v0.x, v0.y);
     await wait(220);
@@ -362,7 +363,7 @@ if (api) {
 
 let camper = null;
 if (api && api.state.camper) {
-  const v = api.state.vehicle;
+  const v = api.state.vehicles?.find((x) => x.kind === "camper") ?? api.state.vehicle;
   if (v) {
     api.teleport(v.x - 20, v.y + 10);
     await wait(220);
@@ -470,7 +471,7 @@ const baseOk =
   baseFlow.gathered === true &&
   baseFlow.woodAfter > baseFlow.woodBefore &&
   baseFlow.buildVisible === true &&
-  baseFlow.buildRows === 4 &&
+  baseFlow.buildRows >= 4 && // the catalogue grows; a list is what matters
   baseFlow.buildClosed === true &&
   baseFlow.gear !== "" &&
   baseFlow.ammo.includes("/") &&

@@ -235,6 +235,93 @@ async function main() {
       pass("input-fire", `mag ${combat.before.mag}->${afterFire.mag} reserve ${combat.before.ammo}->${afterFire.ammo} kills ${combat.before.kills}->${afterFire.kills}`);
     }
 
+    // ---- trade panel: a full bag must lock the "For sale" rows --------
+    // Free loot goes through affordable(); the shop panel used to bypass it,
+    // so a full bag could be overfilled by buying. This drives the real UI.
+    const tradeSetup = await page.evaluate(() => {
+      const api = window.__minidaiz;
+      const s = api.state;
+      const shop = s.shops.find((sh) => sh.kind === "general") ?? s.shops[0];
+      const keeper = s.folk.find((f) => f.shop === shop.id);
+      // Keepers are at their counter from 07:00 to 18:00.
+      s.clock = 9 * 60;
+      // 6 sledgehammers = 18 size units against 17 carried by the starter kit.
+      s.inventory = { sledgehammer: 6, goldCoin: 500 };
+      s.player.x = shop.x + 2;
+      s.player.y = shop.y;
+      return { shop: shop?.name ?? "", keeper: keeper?.name ?? null };
+    });
+    await new Promise((r) => setTimeout(r, 500));
+    const tradePrompt = await page.evaluate(() => document.getElementById("prompt-label")?.textContent ?? "");
+    await page.keyboard.press("e");
+    await new Promise((r) => setTimeout(r, 500));
+    const tradePanel = await page.evaluate(() => {
+      const el = document.getElementById("trade");
+      // The panel is a flat list of headings ("For sale", "Sell") and rows, so
+      // walk the children and remember which section each row belongs to:
+      // clicking a "Sell" row would spend the bag instead of testing a buy.
+      const list = document.getElementById("tradelist");
+      const offer = [];
+      let section = "";
+      for (const node of list?.children ?? []) {
+        if (!(node instanceof HTMLElement)) continue;
+        if (node.classList.contains("craft-head")) {
+          section = node.textContent ?? "";
+          continue;
+        }
+        if (section !== "For sale") continue;
+        offer.push({ text: node.textContent ?? "", disabled: node instanceof HTMLButtonElement ? node.disabled : true });
+      }
+      return {
+        open: el?.classList.contains("show") ?? false,
+        saleRows: offer.length,
+        fullRows: offer.filter((r) => r.text.includes("bag is full")).length,
+        enabledSaleRows: offer.filter((r) => !r.disabled).length,
+        inventory: { ...window.__minidaiz.state.inventory },
+      };
+    });
+    const bagBefore = tradePanel.inventory;
+    // Click every sale row that is still enabled, then prove no physical item
+    // entered the bag. Weightless goods (ammo has size 0) stay buyable on
+    // purpose, so only those may appear as new keys.
+    await page.evaluate(() => {
+      const list = document.getElementById("tradelist");
+      let section = "";
+      for (const node of list?.children ?? []) {
+        if (!(node instanceof HTMLElement)) continue;
+        if (node.classList.contains("craft-head")) {
+          section = node.textContent ?? "";
+          continue;
+        }
+        if (section === "For sale" && node instanceof HTMLButtonElement && !node.disabled) node.click();
+      }
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const bagAfter = await page.evaluate(() => ({ ...window.__minidaiz.state.inventory }));
+    await page.keyboard.press("Escape");
+    await new Promise((r) => setTimeout(r, 250));
+    const added = Object.keys(bagAfter).filter((k) => !(k in bagBefore));
+    const weightless = new Set(["pistolAmmo", "rifleAmmo", "shells"]);
+    const physicalAdded = added.filter((k) => !weightless.has(k));
+    const keptTools = (bagAfter.sledgehammer ?? 0) === bagBefore.sledgehammer;
+    const promptOk = /Trade with/i.test(tradePrompt);
+    const tradeOk =
+      promptOk &&
+      tradePanel.open &&
+      tradePanel.saleRows >= 5 &&
+      tradePanel.fullRows >= 5 &&
+      tradePanel.fullRows === tradePanel.saleRows - added.length &&
+      physicalAdded.length === 0 &&
+      keptTools;
+    tradeOk
+      ? pass("trade-bag-full", `${tradeSetup.keeper} at ${tradeSetup.shop}: ${tradePanel.fullRows}/${tradePanel.saleRows} rows locked, no item added (only ammo may)`)
+      : fail("trade-bag-full", `prompt="${tradePrompt}" open=${tradePanel.open} sales=${tradePanel.saleRows} full=${tradePanel.fullRows} added=${added.join(",")} tools=${keptTools}`);
+    // Back to a normal loadout so the sampling loop is a plausible run.
+    await page.evaluate(() => {
+      const s = window.__minidaiz.state;
+      s.inventory = { bandage: 2, cannedBeans: 2, waterBottle: 2, pistolAmmo: 150, goldCoin: 60 };
+    });
+
     while (Date.now() - start < SECONDS * 1000) {
       // Keep the world alive: wander a little each sample so the camera moves
       // and the renderer has to repaint dirty regions.
