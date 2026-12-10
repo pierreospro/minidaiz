@@ -18,19 +18,20 @@
  */
 import { describe, expect, it } from "vitest";
 import { createShops, shopOpen, shopRows, syncShops } from "../src/sim/shops";
+import { createFolk, folkPose } from "../src/sim/townsfolk";
 import { generateWorld } from "../src/sim/world";
 
 /** Minutes since midnight, the unit `GameState.clock` uses. */
 const at = (hours: number, minutes = 0): number => hours * 60 + minutes;
 
-describe("shopOpen: the keeper trades 09:00-19:00", () => {
+describe("shopOpen: the keeper trades 09:00-18:00", () => {
   it("opens exactly on the opening minute", () => {
     expect(shopOpen(at(9, 0))).toBe(true);
   });
 
   it("closes exactly on the closing minute (half-open interval)", () => {
-    expect(shopOpen(at(18, 59))).toBe(true);
-    expect(shopOpen(at(19, 0))).toBe(false);
+    expect(shopOpen(at(17, 59))).toBe(true);
+    expect(shopOpen(at(18, 0))).toBe(false);
   });
 
   it("stays shut through the night", () => {
@@ -53,6 +54,27 @@ describe("shopOpen: the keeper trades 09:00-19:00", () => {
     // on that: one extra day later it is still the same time of day.
     expect(shopOpen(at(24, 0) + at(10, 0))).toBe(true);
     expect(shopOpen(at(24, 0) + at(3, 0))).toBe(false);
+  });
+
+  it("never trades with a counter whose keeper has gone home", () => {
+    // The invariant that ties the two clocks together: `folkPose` walks the
+    // keeper home at 18:00, so a shop open at 18:30 would sell goods from an
+    // empty stall. What matters is not the `working` flag — it drops during the
+    // 12:00-13:00 midday errand — but that the keeper is outdoors and within
+    // arm's reach of the counter. Sample the whole day and assert both.
+    const world = generateWorld(2024);
+    const folk = createFolk(world, createShops(world))[0]!;
+    let checked = 0;
+    for (let m = 0; m < 24 * 60; m += 5) {
+      if (!shopOpen(m)) continue;
+      checked += 1;
+      const pose = folkPose(folk, m, world);
+      expect(pose.inside).toBe(false);
+      const d = Math.hypot(pose.x - folk.work.x, pose.y - folk.work.y);
+      expect(d).toBeLessThanOrEqual(20);
+    }
+    // Guard against a vacuous pass: the loop must actually have sampled hours.
+    expect(checked).toBe(108);
   });
 });
 

@@ -339,14 +339,18 @@ export function shelfCap(shop: Shop, id: string, day: number): number {
 }
 
 /**
- * Opening hours: a keeper trades 09:00–19:00. Outside that window the shop
+ * Opening hours: a keeper trades 09:00-18:00. Outside that window the shop
  * stays stocked but refuses business, so a night raid on a trader's shelves
  * is not possible and the player must come back in the morning.
+ *
+ * The closing time is 18:00, not 19:00, because that is when `folkPose` sends
+ * the keeper walking home: a shop open past its keeper's shift would let the
+ * player trade with an empty counter. The two clocks are tested together.
  */
 export function shopOpen(clock: number): boolean {
   const h = (Number.isFinite(clock) ? clock : 0) / 60;
   const hh = ((h % 24) + 24) % 24;
-  return hh >= 9 && hh < 19;
+  return hh >= 9 && hh < 18;
 }
 
 /**
