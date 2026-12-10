@@ -16,12 +16,13 @@ import {
   type WeaponInstance,
 } from "./weapons";
 
-export const SAVE_KEY = "minidaiz.save.v12";
-export const LEGACY_KEYS = ["minidaiz.save.v11", "minidaiz.save.v10", "minidaiz.save.v9", "minidaiz.save.v8", "minidaiz.save.v7", "minidaiz.save.v6", "minidaiz.save.v5", "minidaiz.save.v4", "minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
-export const SAVE_VERSION = 12;
+export const SAVE_KEY = "minidaiz.save.v13";
+export const SAVE_BACKUP_KEY = "minidaiz.save.v13.bak";
+export const LEGACY_KEYS = ["minidaiz.save.v12", "minidaiz.save.v11", "minidaiz.save.v10", "minidaiz.save.v9", "minidaiz.save.v8", "minidaiz.save.v7", "minidaiz.save.v6", "minidaiz.save.v5", "minidaiz.save.v4", "minidaiz.save.v3", "minidaiz.save.v2", "minidaiz.save.v1"] as const;
+export const SAVE_VERSION = 13;
 
-export interface SaveV11 {
-  v: 12;
+export interface SaveData {
+  v: 13;
   seed: number;
   ticks: number;
   clock: number;
@@ -90,7 +91,7 @@ export interface SaveV11 {
 }
 
 export function serialize(s: GameState, w: World): string {
-  const sv: SaveV11 = {
+  const sv: SaveData = {
     v: SAVE_VERSION,
     seed: s.seed,
     ticks: s.ticks,
@@ -191,7 +192,7 @@ export function serialize(s: GameState, w: World): string {
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
-function readPlayer(p: unknown): SaveV11["player"] | null {
+function readPlayer(p: unknown): SaveData["player"] | null {
   if (!p || typeof p !== "object") return null;
   const pp = p as Record<string, unknown>;
   if (!finite(pp.x) || !finite(pp.y) || !finite(pp.anim)) return null;
@@ -274,7 +275,7 @@ function readIds(raw: unknown): number[] {
   return out;
 }
 
-function readVitals(raw: unknown): SaveV11["vitals"] {
+function readVitals(raw: unknown): SaveData["vitals"] {
   const full = { food: 100, water: 100, warmth: 100, stamina: 100, bleeding: 0, infection: 0 };
   if (!raw || typeof raw !== "object") return full;
   const r = raw as Record<string, unknown>;
@@ -289,8 +290,8 @@ function readVitals(raw: unknown): SaveV11["vitals"] {
   };
 }
 
-function readWeapons(raw: unknown): SaveV11["weapons"] {
-  const out: SaveV11["weapons"] = [null, null, null];
+function readWeapons(raw: unknown): SaveData["weapons"] {
+  const out: SaveData["weapons"] = [null, null, null];
   if (!Array.isArray(raw)) return [createWeapon("pistol"), null, null];
   for (let i = 0; i < Math.min(out.length, raw.length); i++) {
     const w = raw[i];
@@ -315,7 +316,7 @@ function readWeapons(raw: unknown): SaveV11["weapons"] {
   return out;
 }
 
-function readSlot(raw: unknown, weapons: SaveV11["weapons"]): number {
+function readSlot(raw: unknown, weapons: SaveData["weapons"]): number {
   const slot = finite(raw) ? Math.floor(raw) : 0;
   if (slot >= 0 && slot < weapons.length && weapons[slot]) return slot;
   const first = weapons.findIndex((w) => w);
@@ -337,9 +338,9 @@ function readContents(raw: unknown): Array<{ id: string; n: number }> | undefine
   return out;
 }
 
-function readStructures(raw: unknown): SaveV11["structures"] {
+function readStructures(raw: unknown): SaveData["structures"] {
   if (!Array.isArray(raw)) return [];
-  const out: SaveV11["structures"] = [];
+  const out: SaveData["structures"] = [];
   let nextId = 1;
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
@@ -365,9 +366,9 @@ function readStructures(raw: unknown): SaveV11["structures"] {
   return out;
 }
 
-function readGathered(raw: unknown): SaveV11["gathered"] {
+function readGathered(raw: unknown): SaveData["gathered"] {
   if (!Array.isArray(raw)) return [];
-  const out: SaveV11["gathered"] = [];
+  const out: SaveData["gathered"] = [];
   for (const item of raw) {
     if (!Array.isArray(item) || item.length < 2) continue;
     const [i, t] = item;
@@ -376,7 +377,7 @@ function readGathered(raw: unknown): SaveV11["gathered"] {
   return out;
 }
 
-function readVehicle(raw: unknown): SaveV11["vehicle"] {
+function readVehicle(raw: unknown): SaveData["vehicle"] {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (!finite(r.x) || !finite(r.y)) return null;
@@ -391,7 +392,7 @@ function readVehicle(raw: unknown): SaveV11["vehicle"] {
   };
 }
 
-function readDog(raw: unknown): SaveV11["dog"] {
+function readDog(raw: unknown): SaveData["dog"] {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (!finite(r.x) || !finite(r.y)) return null;
@@ -423,9 +424,9 @@ function readDrops(raw: unknown): DroppedItem[] {
   return out;
 }
 
-function readContainerLoot(raw: unknown): SaveV11["containers"] {
+function readContainerLoot(raw: unknown): SaveData["containers"] {
   if (!Array.isArray(raw)) return [];
-  const out: SaveV11["containers"] = [];
+  const out: SaveData["containers"] = [];
   for (const v of raw) {
     if (!v || typeof v !== "object") continue;
     const r = v as Record<string, unknown>;
@@ -443,8 +444,8 @@ function readContainerLoot(raw: unknown): SaveV11["containers"] {
   return out;
 }
 
-function readVehicles(raw: unknown): NonNullable<SaveV11["vehicles"]> {
-  const out: NonNullable<SaveV11["vehicles"]> = [];
+function readVehicles(raw: unknown): NonNullable<SaveData["vehicles"]> {
+  const out: NonNullable<SaveData["vehicles"]> = [];
   if (!Array.isArray(raw)) return out;
   for (const row of raw) {
     if (typeof row !== "object" || row === null) continue;
@@ -465,19 +466,29 @@ function readVehicles(raw: unknown): NonNullable<SaveV11["vehicles"]> {
   return out;
 }
 
-export function parseSave(raw: string | null): SaveV11 | null {
-  if (!raw) return null;
+export type SaveFailure = "empty" | "truncated" | "version" | "shape";
+
+export type SaveReport =
+  | { ok: true; data: SaveData }
+  | { ok: false; reason: SaveFailure; detail: string };
+
+export function parseSaveReport(raw: string | null): SaveReport {
+  if (!raw) return { ok: false, reason: "empty", detail: "no save found" };
   let data: unknown;
   try {
     data = JSON.parse(raw);
-  } catch {
-    return null;
+  } catch (err) {
+    const trimmed = raw.trim();
+    const reason: SaveFailure = trimmed.startsWith("{") && !trimmed.endsWith("}") ? "truncated" : "shape";
+    return { ok: false, reason, detail: String(err) };
   }
-  if (typeof data !== "object" || data === null) return null;
+  if (typeof data !== "object" || data === null) return { ok: false, reason: "shape", detail: "top-level value is not an object" };
   const d = data as Record<string, unknown>;
-  if (!finite(d.seed) || !finite(d.ticks) || !finite(d.clock) || !finite(d.day)) return null;
+  if (!finite(d.seed) || !finite(d.ticks) || !finite(d.clock) || !finite(d.day)) {
+    return { ok: false, reason: "shape", detail: "missing or non-finite core fields" };
+  }
   const player = readPlayer(d.player);
-  if (!player) return null;
+  if (!player) return { ok: false, reason: "shape", detail: "player block is invalid" };
   const base = {
     seed: d.seed,
     ticks: Math.max(0, Math.floor(d.ticks)),
@@ -486,68 +497,35 @@ export function parseSave(raw: string | null): SaveV11 | null {
     player,
   };
   if (d.v === 1) {
-    return {
-      v: SAVE_VERSION,
-      ...base,
-      kills: 0,
-      xp: 0,
-      vitals: readVitals(null),
-      equipment: createEquipment(),
-      inventory: [],
-      weapons: [createWeapon("pistol"), null, null],
-      slot: 0,
-      structures: [],
-      gathered: [],
-      vehicle: null,
-      driving: false,
-      dog: null,
-      questStage: 0,
-      banditSpawned: [],
-      looted: [],
-      discovered: [],
-      drops: [],
-      containers: [],
-    };
+    return { ok: true, data: {
+      v: SAVE_VERSION, ...base, kills: 0, xp: 0, vitals: readVitals(null),
+      equipment: createEquipment(), inventory: [], weapons: [createWeapon("pistol"), null, null],
+      slot: 0, structures: [], gathered: [], vehicle: null, driving: false, dog: null,
+      questStage: 0, banditSpawned: [], looted: [], discovered: [], drops: [], containers: [],
+      crafted: [], shops: undefined, friendship: undefined, home: undefined,
+    }};
   }
   if (d.v === 2 || d.v === 3) {
-    return {
-      v: SAVE_VERSION,
-      ...base,
-      kills: finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0,
-      xp: 0,
-      vitals: readVitals(null),
-      equipment: createEquipment(),
-      inventory: readInventory(d.inventory),
-      weapons: [createWeapon("pistol"), null, null],
-      slot: 0,
-      structures: [],
-      gathered: [],
-      vehicle: null,
-      driving: false,
-      dog: null,
-      questStage: 0,
-      banditSpawned: [],
-      looted: readIds(d.looted),
-      discovered: readIds(d.discovered),
-      drops: [],
-      containers: [],
-    };
+    return { ok: true, data: {
+      v: SAVE_VERSION, ...base, kills: finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0,
+      xp: 0, vitals: readVitals(null), equipment: createEquipment(),
+      inventory: readInventory(d.inventory), weapons: [createWeapon("pistol"), null, null],
+      slot: 0, structures: [], gathered: [], vehicle: null, driving: false, dog: null,
+      questStage: 0, banditSpawned: [], looted: readIds(d.looted), discovered: readIds(d.discovered),
+      drops: [], containers: [], crafted: [], shops: undefined, friendship: undefined, home: undefined,
+    }};
   }
-  if (d.v !== SAVE_VERSION && d.v !== 11 && d.v !== 10 && d.v !== 9 && d.v !== 8) return null;
+  if (typeof d.v !== "number" || d.v < 4 || d.v > SAVE_VERSION) {
+    return { ok: false, reason: "version", detail: "unknown save version " + String(d.v) };
+  }
   const kills = finite(d.kills) ? Math.max(0, Math.floor(d.kills)) : 0;
-  return {
-    v: SAVE_VERSION,
-    ...base,
-    kills,
+  return { ok: true, data: {
+    v: SAVE_VERSION, ...base, kills,
     xp: finite(d.xp) ? Math.max(0, Math.floor(d.xp)) : 0,
-    vitals: readVitals(d.vitals),
-    equipment: readEquipment(d.equipment),
-    inventory: readInventory(d.inventory),
-    weapons: readWeapons(d.weapons),
-    slot: readSlot(d.slot, readWeapons(d.weapons)),
-    structures: readStructures(d.structures),
-    gathered: readGathered(d.gathered),
-    vehicle: readVehicle(d.vehicle),
+    vitals: readVitals(d.vitals), equipment: readEquipment(d.equipment),
+    inventory: readInventory(d.inventory), weapons: readWeapons(d.weapons),
+    slot: readSlot(d.slot, readWeapons(d.weapons)), structures: readStructures(d.structures),
+    gathered: readGathered(d.gathered), vehicle: readVehicle(d.vehicle),
     vehicles: readVehicles(d.vehicles),
     driving: d.driving === true && readVehicle(d.vehicle) !== null,
     dog: readDog(d.dog),
@@ -557,12 +535,18 @@ export function parseSave(raw: string | null): SaveV11 | null {
     proficiency: readProficiency(d.proficiency),
     crafted: readProficiency(d.crafted),
     banditSpawned: Array.isArray(d.banditSpawned) ? d.banditSpawned.filter(finite).map((n) => Math.floor(n)) : [],
-    looted: readIds(d.looted),
-    discovered: readIds(d.discovered),
-    drops: readDrops(d.drops),
-    containers: readContainerLoot(d.containers),
+    looted: readIds(d.looted), discovered: readIds(d.discovered),
+    drops: readDrops(d.drops), containers: readContainerLoot(d.containers),
     camper: readCamper(d.camper),
-  };
+    shops: Array.isArray(d.shops) ? (d.shops as SaveData["shops"]) : undefined,
+friendship: Array.isArray(d.friendship) ? (d.friendship as SaveData["friendship"]) : undefined,
+home: (d.home && typeof d.home === "object") ? (d.home as SaveData["home"]) : undefined,
+  }};
+}
+
+export function parseSave(raw: string | null): SaveData | null {
+  const r = parseSaveReport(raw);
+  return r.ok ? r.data : null;
 }
 
 function readProficiency(raw: unknown): Array<[string, number]> {
@@ -592,7 +576,7 @@ function readCamper(c: unknown): { stash: LootStack[] } | undefined {
   return { stash };
 }
 
-export function restore(s: GameState, w: World, sv: SaveV11): void {
+export function restore(s: GameState, w: World, sv: SaveData): void {
   s.seed = sv.seed;
   s.ticks = sv.ticks;
   s.clock = sv.clock;
@@ -758,4 +742,110 @@ export function restore(s: GameState, w: World, sv: SaveV11): void {
         until: finite((sv.home as { until?: number }).until) ? Math.max(0, Math.floor((sv.home as { until?: number }).until as number)) : 0,
       }
     : null;
+}
+
+/**
+ * Storage-agnostic save helpers.
+ *
+ * The browser's localStorage is the real target, but the rules the tests care
+ * about (backup, recovery, quota) are all about the *sequence* of reads and
+ * writes, not about the DOM. Exposing a `SaveStore` interface lets the tests
+ * use a plain object and lets main.ts pass `localStorage` unchanged.
+ */
+
+export interface SaveStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export type WriteOutcome = "ok" | "quota" | "blocked";
+
+/**
+ * Write a new payload, keeping the last good copy as a backup.
+ *
+ * Sequence:
+ *   1. If the current primary parses, copy it to the backup slot. A corrupt
+ *      primary is never copied over the backup, so a bad write can never
+ *      destroy the only good copy.
+ *   2. Write the new payload to the primary slot.
+ *   3. On a quota error, drop the backup and retry once; if that still fails,
+ *      report "quota" and leave the previous payload untouched.
+ */
+export function writeSave(store: SaveStore, key: string, payload: string): WriteOutcome {
+  const backupKey = key + ".bak";
+  const current = store.getItem(key);
+  const currentGood = current !== null && parseSave(current) !== null;
+  if (currentGood) {
+    try {
+      store.setItem(backupKey, current as string);
+    } catch {
+      /* backup is best-effort; the primary write still goes through */
+    }
+  }
+  try {
+    store.setItem(key, payload);
+    return "ok";
+  } catch (err) {
+    const name = (err as { name?: string })?.name ?? "";
+    const message = String(err);
+    const quota = name === "QuotaExceededError" || /quota/i.test(message);
+    if (quota) {
+      try {
+        store.removeItem(backupKey);
+      } catch {
+        /* ignore */
+      }
+      try {
+        store.setItem(key, payload);
+        return "ok";
+      } catch {
+        return "quota";
+      }
+    }
+    return "blocked";
+  }
+}
+
+export interface LoadOutcome {
+  data: SaveData | null;
+  recovered: boolean;
+  reason?: SaveFailure;
+  usedKey?: string;
+}
+
+/**
+ * Read a save, falling back to the backup slot and then to the legacy keys.
+ *
+ * A primary that fails to parse is replaced in the outcome by the backup, and
+ * `recovered` is set so the caller can rewrite the primary and tell the player.
+ * Legacy keys are tried in order and are treated as "recovered" too, because
+ * they come from an older schema.
+ */
+export function loadSave(store: SaveStore, key: string, legacyKeys: readonly string[] = []): LoadOutcome {
+  const keysToTry = [key, key + ".bak", ...legacyKeys];
+  for (let i = 0; i < keysToTry.length; i++) {
+    const k = keysToTry[i] as string;
+    const raw = store.getItem(k);
+    if (raw === null) continue;
+    const report = parseSaveReport(raw);
+    if (report.ok) {
+      return { data: report.data, recovered: i > 0, usedKey: k };
+    }
+    if (i === 0 && report.reason === "version" && raw.trim().startsWith("{")) {
+      // A version mismatch on the primary is not recoverable from the backup
+      // either in most cases; still try the rest of the list.
+    }
+  }
+  return { data: null, recovered: false };
+}
+
+export function clearSave(store: SaveStore, key: string, legacyKeys: readonly string[] = []): void {
+  try {
+    store.removeItem(key);
+    store.removeItem(key + ".bak");
+    for (const k of legacyKeys) store.removeItem(k);
+  } catch {
+    /* storage blocked: nothing we can do */
+  }
 }

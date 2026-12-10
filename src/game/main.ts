@@ -32,7 +32,7 @@ import {
   type GameState,
   type LootSource,
 } from "../sim/sim";
-import { parseSave, restore, SAVE_KEY, LEGACY_KEYS, serialize } from "../sim/save";
+import { parseSave, parseSaveReport, restore, SAVE_KEY, SAVE_BACKUP_KEY, LEGACY_KEYS, serialize, loadSave as loadSaveStore, clearSave as clearSaveStore, writeSave, type SaveStore } from "../sim/save";
 import {
   aliveZombies,
   damagePlayer,
@@ -372,17 +372,16 @@ function randomSeed(): number {
   return (Math.floor(Math.random() * 0xfffffff) ^ (Date.now() & 0xffff)) >>> 0;
 }
 
-function loadSave(): { seed: number; data: ReturnType<typeof parseSave> } {
+function loadSave(): { seed: number; data: ReturnType<typeof parseSave>; recovered: boolean } {
   try {
-    let raw = localStorage.getItem(SAVE_KEY);
-    for (const key of LEGACY_KEYS) {
-      if (raw) break;
-      raw = localStorage.getItem(key);
-    }
-    const data = parseSave(raw);
-    return { seed: data ? data.seed : randomSeed(), data };
+    const outcome = loadSaveStore(localStorage as unknown as SaveStore, SAVE_KEY, LEGACY_KEYS);
+    return {
+      seed: outcome.data ? outcome.data.seed : randomSeed(),
+      data: outcome.data,
+      recovered: outcome.recovered,
+    };
   } catch {
-    return { seed: randomSeed(), data: null };
+    return { seed: randomSeed(), data: null, recovered: false };
   }
 }
 
@@ -393,6 +392,9 @@ function start(ctx: CanvasRenderingContext2D): void {
   let state: GameState = createState(world);
   if (loaded.data) {
     restore(state, world, loaded.data);
+  }
+  if (loaded.recovered) {
+    state.notices.push("Your last save was damaged — the previous copy was restored.");
   }
 
   let renderer = createRenderer(domFactory, ctx, { w: VIEW_W, h: VIEW_H });
@@ -451,19 +453,23 @@ function start(ctx: CanvasRenderingContext2D): void {
   let promptState = "";
   let deathShown = false;
 
+  let savedNeverFailed = true;
   function save(): void {
     if (state.dead) return;
-    try {
-      localStorage.setItem(SAVE_KEY, serialize(state, world));
-    } catch {
-      /* storage full or blocked, the run continues */
+    const outcome = writeSave(localStorage as unknown as SaveStore, SAVE_KEY, serialize(state, world));
+    if (outcome !== "ok") {
+      if (savedNeverFailed) {
+        savedNeverFailed = false;
+        state.notices.push(outcome === "quota" ? "Save failed: storage is full." : "Save failed: storage is blocked.");
+      }
+    } else {
+      savedNeverFailed = true;
     }
   }
 
   function clearSave(): void {
     try {
-      localStorage.removeItem(SAVE_KEY);
-      for (const key of LEGACY_KEYS) localStorage.removeItem(key);
+      clearSaveStore(localStorage as unknown as SaveStore, SAVE_KEY, LEGACY_KEYS);
     } catch {
       /* storage blocked */
     }
