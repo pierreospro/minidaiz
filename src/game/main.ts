@@ -577,24 +577,31 @@ function start(ctx: CanvasRenderingContext2D): void {
       }
       tradeHead("For sale");
       for (const row of shopRows(shop, state.day)) {
+        // Bag capacity applies to purchases too: free loot is capped by
+        // `affordable()`, and a shop must not be a hole in the same rule.
+        const room = affordable(state, row.id, 1);
         const b = document.createElement("button");
         b.type = "button";
         b.className = "build-row";
-        b.disabled = row.stock <= 0 || goldTotal(state.inventory) < row.price;
+        b.disabled = row.stock <= 0 || room <= 0 || goldTotal(state.inventory) < row.price;
         const left = document.createElement("span");
         const nm = document.createElement("div");
         nm.className = "bn";
         nm.textContent = itemName(row.id);
         const meta = document.createElement("div");
         meta.className = "bc";
-        meta.textContent = row.stock > 0 ? `${row.stock} of ${row.capped} left` : "sold out";
+        meta.textContent = row.stock <= 0
+          ? "sold out"
+          : room <= 0
+            ? "your bag is full"
+            : `${row.stock} of ${row.capped} left`;
         left.append(nm, meta);
         const price = document.createElement("span");
         price.className = "bd";
         price.textContent = `${row.price} gold`;
         b.append(left, price);
         b.addEventListener("click", () => {
-          const r = buyGood(shop, state.inventory, row.id, 1, state.day);
+          const r = buyGood(shop, state.inventory, row.id, 1, state.day, affordable(state, row.id, 1));
           showToast(r.msg);
           refreshTradeList();
           refreshHud();
@@ -1952,7 +1959,12 @@ function start(ctx: CanvasRenderingContext2D): void {
       const f = near.folk;
       if (f.prof === "innkeeper") {
         const room = canRentRoom(state, f);
-        return { kind: "folk", id: f.id, act: "rent", label: `Rent a room from ${f.name} (${room.cost} gold)`, verb: "Rent" };
+        // A player who already owns a bed is not offered the room (renting
+        // would replace a 3000 gold lot); everyone else still sees the price,
+        // even when short of coin, so pressing E explains what is missing.
+        if (state.home?.kind !== "owned") {
+          return { kind: "folk", id: f.id, act: "rent", label: `Rent a room from ${f.name} (${room.cost} gold)`, verb: "Rent" };
+        }
       }
       if (f.shop >= 0 && state.shops.some((sh) => sh.id === f.shop)) {
         return { kind: "folk", id: f.id, act: "trade", label: `Trade with ${f.name} (${professionLabel(f.prof)})`, verb: "Trade" };

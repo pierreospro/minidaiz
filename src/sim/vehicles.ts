@@ -27,6 +27,8 @@ export interface Vehicle {
   fuel: number;
   hp: number;
   armor: number;
+  /** Set the first time the tank runs dry, so the warning shows once. */
+  ranDry?: boolean;
 }
 
 /** Three motors parked around the spawn town, one of each body. */
@@ -104,6 +106,8 @@ export function refuel(s: GameState): boolean {
   s.inventory.fuel = cans - 1;
   if (s.inventory.fuel <= 0) delete s.inventory.fuel;
   v.fuel = Math.min(100, v.fuel + 35);
+  // A topped-up tank can run dry again later, and should warn again.
+  v.ranDry = false;
   s.notices.push("Refueled +35");
   return true;
 }
@@ -149,9 +153,14 @@ function damageVehicle(s: GameState, amount: number): void {
   v.hp = Math.max(0, v.hp - reduced);
   v.speed *= 0.2;
   if (v.hp <= 0) {
+    // A wreck ends the drive on the spot: the player is thrown clear and the
+    // state must not keep pointing at a car it is no longer driving
+    // (`driving: false` with a non-null `s.vehicle` made the HUD, refuel and
+    // the save disagree about which car was live).
     s.driving = false;
     s.player.x = v.x + 26;
     s.player.y = v.y + 10;
+    s.vehicle = null;
     s.notices.push("The truck is wrecked");
   }
 }
@@ -164,11 +173,20 @@ export function updateVehicle(s: GameState, w: World, dt: number, up: boolean, d
   }
   if (v.hp <= 0) {
     s.driving = false;
+    s.vehicle = null;
     return;
   }
   if (v.fuel <= 0) {
+    // An empty tank used to run `s.notices.length = 0` on every tick: it wiped
+    // every pending message (loot, levels, damage) and never said why the car
+    // had stopped. Coast to a halt, say it once, keep the queue intact.
     v.speed *= Math.max(0, 1 - dt * 2);
-    s.notices.length = 0;
+    if (!v.ranDry) {
+      v.ranDry = true;
+      s.notices.push("Out of fuel — the engine dies");
+    }
+    s.player.x = v.x;
+    s.player.y = v.y;
     return;
   }
   const spec = VEHICLE_SPECS[v.kind];
@@ -177,6 +195,11 @@ export function updateVehicle(s: GameState, w: World, dt: number, up: boolean, d
   if (throttle !== 0) {
     v.speed += throttle * spec.accel * dt;
     v.fuel = Math.max(0, v.fuel - dt * 0.55);
+    // Warn at the moment the needle hits zero, not every tick afterwards.
+    if (v.fuel <= 0 && !v.ranDry) {
+      v.ranDry = true;
+      s.notices.push("Out of fuel — the engine dies");
+    }
   } else {
     v.speed *= Math.max(0, 1 - dt * 1.1);
   }
@@ -196,6 +219,9 @@ export function updateVehicle(s: GameState, w: World, dt: number, up: boolean, d
     damageVehicle(s, Math.abs(v.speed) * 0.18);
     s.player.hurtT = Math.max(s.player.hurtT, 0.25);
     s.notices.push("Crashed");
+    // A wreck ends the tick: without this the `s.player.x = v.x` below would
+    // pull the thrown-clear player back into the wreck in the same frame.
+    if (v.hp <= 0) return;
   }
   s.player.x = v.x;
   s.player.y = v.y;

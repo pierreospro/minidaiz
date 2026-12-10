@@ -38,6 +38,10 @@ export function stripGold(inv: Record<string, number>): void {
 
 /** Lay coins out in the fewest physical pieces: bricks, then bars, then coins. */
 export function addGold(inv: Record<string, number>, amount: number): void {
+  // Gold is physical: a NaN/Infinity amount (a corrupted save, a bad price)
+  // must never create NaN coin counts. Refuse the deposit instead of writing
+  // `goldCoin: NaN`, which would poison goldTotal() and every trade after it.
+  if (!Number.isFinite(amount)) return;
   let left = Math.max(0, Math.floor(amount));
   for (const d of GOLD_DENOMS) {
     const n = Math.floor(left / d.value);
@@ -50,6 +54,10 @@ export function addGold(inv: Record<string, number>, amount: number): void {
 
 /** Spend from the bag and hand the change back as smaller pieces. */
 export function payGold(inv: Record<string, number>, amount: number): boolean {
+  // A non-finite price (NaN from a broken formula, Infinity from a bad save)
+  // used to compare false against `held` and then empty the whole purse while
+  // reporting success. Money moves only for a finite, non-negative amount.
+  if (!Number.isFinite(amount)) return false;
   const cost = Math.max(0, Math.floor(amount));
   const held = goldTotal(inv);
   if (held < cost) return false;
@@ -124,6 +132,10 @@ export type Season = "spring" | "summer" | "autumn" | "winter";
 export const SEASON_DAYS = 30;
 
 export function seasonOf(day: number): Season {
+  // Day 0, a negative day or a NaN day (from a hand-edited save) used to
+  // produce `undefined` and blow up every caller that indexes by season.
+  // A broken day reads as the opening spring day instead.
+  if (!Number.isFinite(day)) return "spring";
   const i = Math.floor((Math.max(1, day) - 1) / SEASON_DAYS) % 4;
   return (["spring", "summer", "autumn", "winter"] as Season[])[i]!;
 }

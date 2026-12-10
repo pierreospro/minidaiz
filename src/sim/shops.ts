@@ -273,10 +273,12 @@ function volumeFactor(kind: ShopKind, season: Season): number {
 /** Shop shelves refill by what the keeper can produce, not by magic. */
 export function syncShop(shop: Shop, day: number): void {
   // A shop you have never visited still has a shelf, not an empty void.
-  const fresh = Object.keys(shop.stock).length === 0;
+  // "Visited" means one of its own goods is on the shelf: selling the keeper a
+  // spare rope must not make the shop look stocked and skip its first refill.
+  const def = SHOP_DEFS[shop.kind];
+  const fresh = !def.goods.some((g) => (shop.stock[g.id] ?? 0) > 0);
   const days = fresh ? Math.max(1, Math.min(60, day - shop.day)) : Math.max(0, Math.min(60, day - shop.day));
   if (days === 0) return;
-  const def = SHOP_DEFS[shop.kind];
   const season = seasonOf(day);
   const vol = volumeFactor(shop.kind, season) * supplyFactor(shop);
   for (const good of def.goods) {
@@ -285,13 +287,31 @@ export function syncShop(shop: Shop, day: number): void {
       shop.stock[good.id] = 0;
       continue;
     }
-    const cap = Math.round(good.cap * vol);
+    // One source of truth for shelf space, so a refill, a purchase and a
+    // resale all agree on what the shop can hold.
+    const cap = shelfCap(shop, good.id, day);
     const perDay = Math.max(1, Math.round(good.perDay * vol));
     const cur = shop.stock[good.id] ?? 0;
     shop.stock[good.id] = Math.min(cap, cur + perDay * days);
   }
   shop.gold = Math.min(2400, shop.gold + 260 * days);
   shop.day = day;
+}
+
+/**
+ * How many units of one good the shelf holds today.
+ *
+ * This is the ceiling every trade path has to respect: a keeper cannot shelve
+ * more than the shop has room for, and a refill cannot exceed it either.
+ * Returns 0 for goods the shop does not sell or that are out of season.
+ */
+export function shelfCap(shop: Shop, id: string, day: number): number {
+  const good = SHOP_DEFS[shop.kind].goods.find((g) => g.id === id);
+  if (!good) return 0;
+  const season = seasonOf(day);
+  if (good.seasons && !good.seasons.includes(season)) return 0;
+  const vol = volumeFactor(shop.kind, season) * supplyFactor(shop);
+  return Math.max(0, Math.round(good.cap * vol));
 }
 
 export function syncShops(shops: Shop[], day: number): void {
@@ -332,11 +352,25 @@ export function buyGood(
   id: string,
   n = 1,
   day = 1,
+  /**
+   * How many units the buyer can physically carry (the caller derives it from
+   * bag capacity). Math.min() with Infinity keeps the sim usable without a
+   * GameState, while the game passes a real limit so a purchase cannot stuff
+   * an over-full bag the way free loot cannot be over-collected.
+   */
+  room = Infinity,
 ): TradeResult {
+  // A fractional, zero, negative or NaN count used to slip through: `n = -3`
+  // paid negative gold, added -3 to the bag and pushed the shelf past its cap.
+  // Only a whole, positive number of units is a purchase.
+  const count = Number.isFinite(n) ? Math.floor(n) : 0;
+  if (count <= 0) return { ok: false, msg: "That is not a number of things you can buy" };
   syncShop(shop, day);
   const have = shop.stock[id] ?? 0;
   if (have <= 0) return { ok: false, msg: `${shop.name} is out of that` };
-  const want = Math.min(n, have);
+  const carry = Number.isFinite(room) ? Math.max(0, Math.floor(room)) : Infinity;
+  if (carry <= 0) return { ok: false, msg: "Your bag is full" };
+  const want = Math.min(count, have, carry);
   const unit = buyPrice(shop, id);
   const cost = unit * want;
   if (goldTotal(inv) < cost) {
@@ -359,11 +393,21 @@ export function sellGood(
   syncShop(shop, day);
   const have = inv[id] ?? 0;
   if (have <= 0) return { ok: false, msg: "You have none of that" };
-  const want = Math.min(n, have);
+  const want = Math.min(Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1, have);
   const unit = shopSellPrice(shop, id);
-  const payout = Math.min(unit * want, Math.floor(shop.gold));
-  if (payout <= 0) return { ok: false, msg: `${shop.name} has no coin left today` };
-  const sold = Math.max(1, Math.floor(payout / unit));
+  if (unit <= 0) return { ok: false, msg: `${shop.name} will not take that` };
+  // The keeper can only shelve what fits: selling used to push stock past the
+  // shelf cap ("48 of 20 left"), which broke every cap check downstream.
+  // Goods this shop does not stock have no shelf to fill, so they are bought
+  // freely (the old "any trader buys anything" rule survives for oddities).
+  const stocked = SHOP_DEFS[shop.kind].goods.some((g) => g.id === id);
+  const cap = stocked ? shelfCap(shop, id, day) : Infinity;
+  const room = Math.max(0, cap - (shop.stock[id] ?? 0));
+  if (room <= 0) return { ok: false, msg: `${shop.name} has no more room on the shelf` };
+  // Pay exactly unit * sold, and only as long as the keeper still has coin.
+  const sold = Math.min(want, room, Math.floor(shop.gold / unit));
+  if (sold <= 0) return { ok: false, msg: `${shop.name} has no coin left today` };
+  const payout = sold * unit;
   if (have - sold <= 0) delete inv[id];
   else inv[id] = have - sold;
   shop.stock[id] = (shop.stock[id] ?? 0) + sold;

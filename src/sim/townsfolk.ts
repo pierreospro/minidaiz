@@ -65,6 +65,26 @@ export function professionLabel(p: Profession): string {
   return PROF_LABEL[p];
 }
 
+/**
+ * Surnames used only to keep two townsfolk with the same first name apart.
+ * Identity is `town:name` (see friendKey), so a duplicate "Rudy" in one town
+ * would share one friendship record between two different people.
+ */
+const SURNAMES = [
+  "Kell",
+  "Marsh",
+  "Voss",
+  "Brenner",
+  "Dahl",
+  "Rook",
+  "Strand",
+  "Hale",
+  "Fenner",
+  "Ost",
+  "Weiss",
+  "Grimm",
+] as const;
+
 function hash(n: number, salt: number): number {
   let h = (n * 2654435761 + salt * 40503) | 0;
   h = (h ^ (h >>> 15)) * 2246822519 | 0;
@@ -85,6 +105,7 @@ export function createFolk(w: World, shops: Shop[]): Folk[] {
       .sort((a, b) => a.id - b.id);
     const townShops = shops.filter((s) => s.town === town.name);
     const usedHomes = new Set<number>();
+    const usedNames = new Set<string>();
 
     const addFolk = (prof: Profession, work: { x: number; y: number }, shop = -1): void => {
       let homeIdx = -1;
@@ -96,7 +117,17 @@ export function createFolk(w: World, shops: Shop[]): Folk[] {
         }
       }
       const b = homeIdx >= 0 ? near[homeIdx] : undefined;
-      const name = FIRST[prof][Math.floor(hash(folk.length + 1, 77) * FIRST[prof].length)]!;
+      const first = FIRST[prof][Math.floor(hash(folk.length + 1, 77) * FIRST[prof].length)]!;
+      // Two keepers of the same trade (a fish market plus the town fisher) can
+      // roll the same first name; suffix a surname so `town:name` stays a
+      // unique identity and friendship never leaks between two people.
+      let name = first;
+      if (usedNames.has(name)) {
+        const pick = SURNAMES[Math.floor(hash(folk.length + 1, 131) * SURNAMES.length)]!;
+        name = `${first} ${pick}`;
+        for (let n = 2; usedNames.has(name); n++) name = `${first} ${pick} ${n}`;
+      }
+      usedNames.add(name);
       folk.push({
         id: folk.length,
         name,
@@ -250,7 +281,11 @@ export function addFriendship(
   amount: number,
 ): number {
   const k = friendKey(f);
-  const next = Math.max(-50, Math.min(100, (state.friendship[k] ?? 0) + amount));
+  const cur = state.friendship[k] ?? 0;
+  // NaN/infinity would poison the record: every later `>= gate` comparison
+  // would be false and the person could never befriend you again. Refuse it.
+  if (!Number.isFinite(amount)) return cur;
+  const next = Math.max(-50, Math.min(100, cur + amount));
   state.friendship[k] = next;
   return next;
 }

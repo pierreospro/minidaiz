@@ -75,6 +75,11 @@ export function claimWild(state: GameState, w: World): { ok: boolean; msg: strin
 export function canRentRoom(state: GameState, f: Folk): { ok: boolean; reason: string; cost: number } {
   const cost = f.rent > 0 ? f.rent : ROOM_RENT;
   if (f.prof !== "innkeeper") return { ok: false, reason: "", cost };
+  // A bed you own is a 3000 gold lot; a 22 gold night must not silently
+  // replace it. Renting is for people with nowhere to sleep.
+  if (state.home?.kind === "owned") {
+    return { ok: false, reason: "You already own a bed — a room would replace it", cost };
+  }
   if (goldTotal(state.inventory) < cost) return { ok: false, reason: `A room is ${cost} gold a night`, cost };
   return { ok: true, reason: "", cost };
 }
@@ -90,6 +95,10 @@ export function rentRoom(state: GameState, f: Folk): { ok: boolean; msg: string 
 
 export function canStayWith(state: GameState, f: Folk): { ok: boolean; reason: string } {
   if (f.prof === "innkeeper") return { ok: false, reason: "" };
+  // Same reasoning as the inn: a friend's floor must not overwrite a lot.
+  if (state.home?.kind === "owned") {
+    return { ok: false, reason: `You already own a bed — ${f.name}'s floor would replace it` };
+  }
   const v = friendship(state, f);
   if (v < FRIEND_GATE) {
     return { ok: false, reason: `${f.name} doesn't know you well enough to put you up` };
@@ -134,8 +143,11 @@ export function giftItem(state: GameState, f: Folk, id: string, value: number): 
   if (have === 1) delete state.inventory[id];
   else state.inventory[id] = have - 1;
   const before = friendship(state, f);
-  const gain = Math.max(1, Math.min(12, Math.round(value / 3)));
-  const after = addFriendship(state, f, gain);
+  // A non-finite price (a caller bug, a broken item table) used to write NaN
+  // into the friendship record, which then compared false against every gate
+  // forever. A gift is always worth at least one point.
+  const worth = Number.isFinite(value) ? Math.max(1, Math.min(12, Math.round(value / 3))) : 1;
+  const after = addFriendship(state, f, worth);
   return {
     ok: true,
     msg: `${f.name} takes it. Friendship ${before} -> ${after}.`,
