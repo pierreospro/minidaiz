@@ -1040,8 +1040,7 @@ export function generateWorld(seed: number): World {
   const towns = pois.filter((p) => p.kind === "town");
   if (towns.length > 0) {
     const home = towns
-      .slice()
-      .sort((a, b) => Math.hypot(a.x - world.spawn.x, a.y - world.spawn.y) - Math.hypot(b.x - world.spawn.x, b.y - world.spawn.y))[0]!;
+      .toSorted((a, b) => Math.hypot(a.x - world.spawn.x, a.y - world.spawn.y) - Math.hypot(b.x - world.spawn.x, b.y - world.spawn.y))[0]!;
     world.spawn = walkableNear(world, home.x, home.y + TILE * 3);
   }
   return world;
